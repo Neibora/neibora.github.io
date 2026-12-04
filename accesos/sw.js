@@ -1,0 +1,61 @@
+// Keep the demonstration usable offline after its first successful load.
+// Only application files and fictitious demo materials belong in this cache.
+const cacheName = 'neibora-caseta-static-caseta-placas-cotos-4';
+const site = self.location.origin;
+const canonical = new Map([
+  ['/accesos/', '/accesos/'],
+  ['/accesos/index.html', '/accesos/'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-google-12'],
+  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-google-12'],
+  ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
+]);
+for (const file of [
+  '/accesos/engine.js', '/accesos/model.js', '/accesos/examples.js', '/accesos/comunicaciones.js',
+  '/accesos/flujo.xml', '/accesos/qr-reader.js', '/accesos/foto-anuncio.js', '/accesos/qr-import.js', '/scanner/media.js',
+  '/accesos/ine-reader.js','/accesos/ine-ocr.js','/accesos/vehiculo.js','/accesos/placas.js','/accesos/respuestas.js',
+  '/accesos/pases.html','/accesos/pases-neibora.pdf','/accesos/pases-neibora.zip',
+  '/scanner/vendor/jsQR.js', '/scanner/samples/visita.png', '/scanner/samples/reparto.png',
+  ...['asturias','galicia','andalucia'].flatMap(coto=>['visita','reparto'].map(role=>'/scanner/samples/'+coto+'-'+role+'.png')),
+  '/accesos/main-fullscreen.js', '/accesos/main-fullscreen.css', '/assets/img/logo.png'
+]) canonical.set(file, file);
+const optional = new Set(['tesseract.esm.min.js','worker.min.js','tesseract-core-lstm.wasm.js','tesseract-core-simd-lstm.wasm.js','spa.traineddata.gz'].map(name=>'/accesos/ocr/'+name));
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    const paths = new Set(canonical.values());
+    await cache.addAll([...paths].map(path => new Request(site + path, {cache: 'reload'})));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith('neibora-caseta-static-') && key !== cacheName) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== site || (!canonical.has(url.pathname) && !optional.has(url.pathname))) return;
+  // IIS serves the editable local project. Pick up edits online, keep the last
+  // working copy when the phone loses its connection.
+  event.respondWith((async () => {
+    const key = site + (canonical.get(url.pathname)||url.pathname);
+    const cache = await caches.open(cacheName);
+    try {
+      const response = await fetch(event.request);
+      if (response.ok) {
+        try { await cache.put(key, response.clone()); } catch { /* Storage may be full. */ }
+      }
+      return response;
+    } catch (error) {
+      const saved = await cache.match(key);
+      if (saved) return saved;
+      throw error;
+    }
+  })());
+});

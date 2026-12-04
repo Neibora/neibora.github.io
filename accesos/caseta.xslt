@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet version="1.0"
+    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+    xmlns="http://www.w3.org/1999/xhtml"
+    xmlns:shell="http://panax.io/shell" exclude-result-prefixes="shell">
+  <xsl:import href="/widgets/shell.xslt"/>
+  <xsl:include href="/portal/sitemap-accesos.xslt"/>
+  <xsl:output method="html" encoding="UTF-8" omit-xml-declaration="yes"/>
+  <xsl:template match="/">
+    <html lang="es">
+      <head>
+        <meta charset="utf-8"/>
+        <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+        <title><xsl:value-of select="ChecklistAccesos/@titulo"/> · Neibora</title>
+        <link rel="stylesheet" href="/accesos/main-fullscreen.css"/>
+        <link rel="stylesheet" href="/accesos/styles.css?v=caseta-google-12"/>
+        <script src="/accesos/main-fullscreen.js" defer="defer"></script>
+        <script type="module" src="/accesos/app.js?v=caseta-google-12"></script>
+        <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/accesos/sw.js', {scope: '/accesos/', updateViaCache: 'none'}).catch(() => {}));</script>
+      </head>
+      <body><xsl:apply-templates select="ChecklistAccesos" mode="shell:widget"/></body>
+    </html>
+  </xsl:template>
+  <xsl:template match="ChecklistAccesos" mode="shell:nav-title">
+    <header class="caseta-title">
+      <h1 tabindex="-1"><xsl:value-of select="@titulo"/></h1>
+      <span class="prototype">Demo · Datos ficticios</span>
+    </header>
+  </xsl:template>
+  <xsl:template match="ChecklistAccesos" mode="shell:menu"/>
+  <xsl:template match="ChecklistAccesos" mode="shell:page-menu"/>
+  <xsl:template match="ChecklistAccesos" mode="shell:content">
+    <div id="app" tabindex="-1"><p role="status">Cargando cuestionario…</p></div>
+  </xsl:template>
+  <xsl:template match="ChecklistAccesos" mode="shell:sitemap">
+    <aside id="sitemap" hidden="hidden" aria-label="Navegación">
+      <nav aria-label="Mapa del sitio">
+        <a class="portal-nav" href="/portal/">Centro de operaciones</a>
+        <ul><xsl:call-template name="caseta-sitemap-entry"/></ul>
+      </nav>
+    </aside>
+  </xsl:template>
+</xsl:stylesheet>
