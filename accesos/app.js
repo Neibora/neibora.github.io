@@ -45,10 +45,13 @@ function showReply(owner){
  updateSendWarning();
 }
 function reconcileReply(owner,r,result){
- const row=result.request;
- if(!row || String(row.request_id).toLowerCase()!==r.serverId || Number(row.revision)!==r.serverRevision)throw Error('La respuesta del servidor corresponde a otra revisión.');
  if(!activeRequest(owner,r))return;
  const stepKey=current()[cursor]?.key;
+ applyReply(owner,r,result.request);
+ const position=current().findIndex(step=>step.key===stepKey);if(position>=0)cursor=position;
+}
+function applyReply(owner,r,row){
+ if(!row || String(row.request_id).toLowerCase()!==r.serverId || Number(row.revision)!==r.serverRevision)throw Error('La respuesta del servidor corresponde a otra revisión.');
  r.lastChecked=Date.now();
  r.apiAccepted=true;
  r.delivery=receiptText(row);
@@ -69,7 +72,6 @@ function reconcileReply(owner,r,result){
  }else if(row.decision==='cancelled'){r.status='Cancelada';}
  else if(row.decision==='expired'){r.status='No contesta';r.expired=true;}
  else r.status='Esperando respuesta';
- const position=current().findIndex(step=>step.key===stepKey);if(position>=0)cursor=position;
 }
 function phoneBody(r,result){
  const operationId=r.phoneOperation?.result===result?r.phoneOperation.id:M.uid();
@@ -129,7 +131,8 @@ function sendReadyRequests(owner){
  }
 }
 function refreshPending(){
- if(document.hidden)return;
+ if(document.hidden || !flow)return;
+ refreshPaused();
  if(view==='saved' && liveEntry(saved) && saved.whatsapp?.accepted && !saved.whatsapp.complete && !saved.whatsapp.error){
   if(Date.now()-(saved.whatsapp.checked || 0)>4000)void notifyEntry(saved,true);
   return;
@@ -407,7 +410,7 @@ function summary() {
   const action=d.operacion==='entrada'?'entrada':d.operacion==='salida'?'salida':d.operacion==='objetos'?'objeto':d.operacion==='emergencia'?(d.emergencia_activa==='Sí'?'emergencia':'entrada'):null;
   if(action)html+=publicationPanel(W.publications(d,{id:'vista_previa',action,time:M.now(),status:action==='entrada'?'Entrada propuesta; aún no registrada':action==='salida'?'Salida propuesta; aún no registrada':'Movimiento propuesto',vigilante:'Vigilante Demo'},W.policyFromFlow(flow)),'Mensaje para el grupo');
   if (action === 'entrada') html += '<p id="entry-permission" class="notice" aria-live="polite" hidden></p>';
-  html+='<div class="actions">'+[...flow.querySelectorAll('Acciones > Accion')].filter(n=>E.visible(n,M.derived(d,db))).map(n=>button(n.getAttribute('etiqueta'),'commit:'+n.getAttribute('id'),!['pendiente','denegacion'].includes(n.getAttribute('id')))).join('')+'</div>';
+  html+='<div class="actions">'+[...flow.querySelectorAll('Acciones > Accion')].filter(n=>E.visible(n,M.derived(d,db))).map(n=>d.operacion==='entrada' && n.getAttribute('id')==='pendiente'?button('Pausar','pause'):button(n.getAttribute('etiqueta'),'commit:'+n.getAttribute('id'),!['pendiente','denegacion'].includes(n.getAttribute('id')))).join('')+'</div>';
   return html;
 }
 function savedPosts(record){return record?.publicaciones || (record?.publicacion?[record.publicacion]:[]);}
@@ -743,15 +746,61 @@ function listPage() {
     ...db.tags.filter(t=>t.status!=='Devuelto').map(t=>({id:t.id,category:'Tags por recuperar',title:'Tag '+t.number,details:(db.entries.find(e=>e.id===t.entryId)?.data.personas||[]).map(p=>p.nombre).join(', '),status:t.status,kind:'tag',source:t})),
     ...db.events.filter(e=>e.action==='emergencia').map(e=>({id:e.id,category:'Atenciones',title:e.data.servicio,details:e.data.destinos?.map(M.destLabel).join('; ')||e.data.ubicacion_aproximada,status:e.status,kind:'emergency',source:e}))
   ].filter(x=>(filter==='Todos'||x.category===filter)&&searchable([x.title,x.details,x.searchNames].filter(Boolean).join(' ')).includes(searchable(query)));
-  return '<div class="hero"><span class="eyebrow">Bitácora ficticia</span><h1>Personas dentro / pendientes</h1></div><label for="list-search">Buscar por nombre, placas, color, señas, tag o destino</label><input id="list-search" type="search" value="'+esc(query)+'" placeholder="Por ejemplo: DEMO-001 o Asturias"><div class="filters">'+['Todos','Accesos pendientes','Personas dentro','Objetos en resguardo','Tags por recuperar','Borradores','Atenciones','Historial'].map(f=>button(f,'filter:'+f,filter===f)).join('')+'</div><div id="records">'+records.map(x=>'<article class="card"><span class="eyebrow">'+esc(x.category)+'</span><h3>'+esc(x.title)+'</h3><p>'+esc(x.details)+'</p><span class="badge">'+esc(x.status)+'</span>'+insideGroupCard(x)+(x.kind==='entry'?Vehicle.comparison(x.source,esc):'')+'<div class="actions">'+(x.kind==='entry'&&x.category==='Personas dentro'?'<button class="btn" data-exit="'+esc(x.id)+'">Registrar salida</button>':'')+postLink(x)+(x.kind==='draft'?'<button class="btn" data-resume="'+esc(x.id)+'">Revisar / continuar</button>':'')+(x.kind==='object'&&x.status==='En resguardo'?'<button class="btn" data-deliver="'+esc(x.id)+'">Entregar objeto</button>':'')+(x.kind==='tag'?'<button class="btn" data-return="'+esc(x.id)+'">Registrar recuperación</button>':'')+(x.kind==='emergency'?'<button class="btn" data-attention="'+esc(x.id)+'">Completar atención</button>':'')+'</div></article>').join('')+(!records.length?'<p class="empty">Sin registros para esta búsqueda.</p>':'')+'</div><div class="actions">'+button('Volver al inicio','home')+'</div>';
+  return '<div class="hero"><span class="eyebrow">Bitácora ficticia</span><h1>Personas dentro / pendientes</h1></div><label for="list-search">Buscar por nombre, placas, color, señas, tag o destino</label><input id="list-search" type="search" value="'+esc(query)+'" placeholder="Por ejemplo: DEMO-001 o Asturias">'+button('Ver registros pendientes','queue')+'<div class="filters">'+['Todos','Accesos pendientes','Personas dentro','Objetos en resguardo','Tags por recuperar','Borradores','Atenciones','Historial'].map(f=>button(f,'filter:'+f,filter===f)).join('')+'</div><div id="records">'+records.map(x=>'<article class="card"><span class="eyebrow">'+esc(x.category)+'</span><h3>'+esc(x.title)+'</h3><p>'+esc(x.details)+'</p><span class="badge">'+esc(x.status)+'</span>'+insideGroupCard(x)+(x.kind==='entry'?Vehicle.comparison(x.source,esc):'')+'<div class="actions">'+(x.kind==='entry'&&x.category==='Personas dentro'?'<button class="btn" data-exit="'+esc(x.id)+'">Registrar salida</button>':'')+postLink(x)+(x.kind==='draft'?'<button class="btn" data-resume="'+esc(x.id)+'">Revisar / continuar</button>':'')+(x.kind==='object'&&x.status==='En resguardo'?'<button class="btn" data-deliver="'+esc(x.id)+'">Entregar objeto</button>':'')+(x.kind==='tag'?'<button class="btn" data-return="'+esc(x.id)+'">Registrar recuperación</button>':'')+(x.kind==='emergency'?'<button class="btn" data-attention="'+esc(x.id)+'">Completar atención</button>':'')+'</div></article>').join('')+(!records.length?'<p class="empty">Sin registros para esta búsqueda.</p>':'')+'</div><div class="actions">'+button('Volver al inicio','home')+'</div>';
 }
 function postLink(record) {
   const post=record.kind==='entry' && db.publicaciones_whatsapp?.find(item=>item.eventId===record.id);
   if(!post)return '';
   return '<button class="btn" data-show-post="'+esc(record.id)+'">'+(post.state==='pendiente_foto'?'Completar foto del anuncio':'Ver anuncio')+'</button>';
 }
+let queuePage=0;
+function pendingRecords(){
+  return db.drafts.filter(row=>!row.linkedEntryId && !['Denegado','Entrada registrada'].includes(row.status)).slice().reverse();
+}
+function pendingStatus(row){
+  const homes=row.data.destinos || [];
+  if(!homes.length || !row.data.solicitudes_whatsapp?.length)return row.status;
+  const states=homes.map(dest=>M.destinationState(dest,row.data.autorizaciones));
+  if(states.every(state=>state==='Autorizado'))return 'Autorizado';
+  if(states.every(state=>state==='Pendiente'))return 'Esperando respuesta';
+  if(states.every(state=>state==='Denegado'))return 'Denegado';
+  return states.filter(state=>state==='Autorizado').length+' / '+states.length+' autorizados';
+}
+function queueGrid(){
+  const rows=pendingRecords();
+  const pages=Math.max(1,Math.ceil(rows.length/3));
+  queuePage=Math.min(Math.max(0,queuePage),pages-1);
+  return '<section class="panel queue-grid" aria-label="Registros pendientes"><header><h2>Pendientes ('+rows.length+')</h2>'+button('Nuevo registro','home',true)+'</header>'+
+    (rows.length?'<table><thead><tr><th>Registro</th><th>Estado</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody>'+rows.slice(queuePage*3,queuePage*3+3).map(row=>'<tr><td><b>'+esc(row.data.personas?.[0]?.nombre || row.data.contacto_referencia || row.data.operacion)+'</b><small>'+esc((row.data.destinos||[]).map(M.destLabel).join(' · '))+'</small></td><td>'+esc(pendingStatus(row))+'</td><td><button class="btn" data-resume="'+esc(row.id)+'">Retomar</button></td></tr>').join('')+'</tbody></table>':'<p>Sin registros pendientes.</p>')+
+    (pages>1?'<nav aria-label="Páginas de pendientes">'+(queuePage?button('Anterior','queue-prev'):'')+' '+(queuePage+1)+' / '+pages+' '+(queuePage<pages-1?button('Siguiente','queue-next'):'')+'</nav>':'')+'</section>';
+}
+function refreshPaused(){
+  for(const row of pendingRecords()){
+    if(view==='wizard' && draft.sourceDraft===row.id)continue;
+    for(const request of row.data.solicitudes_whatsapp||[]){
+      if(request.simulation!==false || !request.submitted || !request.serverId || obsolete(request) || request.expired || row.data.autorizaciones?.some(a=>a.solicitud_id===request.id))continue;
+      if(Date.now()-(request.lastChecked||0)<5000)continue;
+      const key='request:'+request.serverId;
+      if(activeTransfers.has(key))continue;
+      activeTransfers.add(key);
+      request.lastChecked=Date.now();
+      W.casetaApi('requests/'+request.serverId).then(result=>{
+        const owner=db.drafts.find(item=>item.id===row.id);
+        const r=owner?.data.solicitudes_whatsapp?.find(item=>item.id===request.id && item.serverRevision===request.serverRevision);
+        if(!r || obsolete(r) || (view==='wizard' && draft.sourceDraft===owner.id))return;
+        const before=[r.status,r.delivery,r.apiAccepted,r.apiError].join('|');
+        applyReply(owner,r,result.request);
+        if(before!==[r.status,r.delivery,r.apiAccepted,r.apiError].join('|')){
+          persist();
+          const grid=app.querySelector('.queue-grid');
+          if(grid)grid.outerHTML=queueGrid();
+        }
+      }).catch(()=>{}).finally(()=>activeTransfers.delete(key));
+    }
+  }
+}
 function savedPage() {
-  return '<section class="panel saved"><span class="success-icon" aria-hidden="true">✓</span><span class="eyebrow">Registro ficticio guardado</span><h1>'+esc(saved.status)+'</h1><p>'+timestamp(saved.time)+' · Vigilante Demo</p><div class="notice">'+(saved.action==='entrada'?'Se registró la entrada física a los destinos permitidos.':saved.action==='llamada'?'La llamada simulada no creó una entrada.':saved.action==='hechos'?'Se registró la salida física. El movimiento especial sigue pendiente de respaldo.':saved.action==='salida'?'La salida física y la recuperación del tag se guardaron por separado.':'Registro de demostración guardado en este navegador.')+'</div><details><summary>Datos del registro</summary>'+liveSummary(saved.data)+'</details><div class="actions">'+(saved.action==='llamada'&&M.allowedDestinations(saved.data).length?button('Continuar a Entrada','call-entry',true):'')+button('Nuevo movimiento','home',true)+button('Ver personas / pendientes','list')+'</div></section>';
+  return '<section class="panel saved"><span class="success-icon" aria-hidden="true">✓</span><span class="eyebrow">Registro ficticio guardado</span><h1>'+esc(saved.status)+'</h1></section>'+queueGrid()+'<section class="panel"><details><summary>Datos del registro</summary><p>'+timestamp(saved.time)+' · Vigilante Demo</p>'+liveSummary(saved.data)+'</details><div class="actions">'+(saved.action==='llamada'&&M.allowedDestinations(saved.data).length?button('Continuar a Entrada','call-entry',true):'')+button('Ver personas / pendientes','list')+'</div></section>';
 }
 function showCancelDialog(){
   if(app.querySelector('#cancel-dialog'))return;
@@ -842,7 +891,7 @@ function render(focus=true) {
   const controls = document.querySelector('#page_controls');
   controls.innerHTML = view === 'home' ? demoTools() : '';
   controls.closest('footer').hidden = view !== 'home';
-  app.innerHTML=view==='home'?home():view==='list'?listPage():view==='saved'?savedPage()+publicationPanel(savedPosts(saved),liveEntry(saved)?'Anuncio de entrada':savedPosts(saved)[0]?.state==='pendiente_foto'?'WhatsApp pendiente · falta foto':'WhatsApp sin enviar · guardado en este navegador')+entryStatus(saved):wizard();
+  app.innerHTML=view==='home'?home():view==='queue'?queueGrid():view==='list'?listPage():view==='saved'?savedPage()+publicationPanel(savedPosts(saved),liveEntry(saved)?'Anuncio de entrada':savedPosts(saved)[0]?.state==='pendiente_foto'?'WhatsApp pendiente · falta foto':'WhatsApp sin enviar · guardado en este navegador')+entryStatus(saved):wizard();
   Photos.showPhotos(app);
   refreshPlateReview();
   if(view==='home')Photos.clearTemporaryPhotos();
@@ -863,6 +912,7 @@ function render(focus=true) {
         const commits=question.querySelector('[data-act^="commit:"]')?.closest('.actions');
         if(commits){commits.classList.add('dock-decisions');nav.prepend(commits);}
       }
+      if(next && !destinationMenu && draft.data.operacion==='entrada' && draft.data.solicitudes_whatsapp?.some(r=>!obsolete(r)))nav.insertAdjacentHTML('beforeend',button('Pausar','pause'));
       nav.classList.add('wizard-dock');app.append(nav);updateSendWarning();pageOptions();fitWizardContent();
     }
   }
@@ -1155,7 +1205,7 @@ async function handleAction(event) {
   if(el.hasAttribute('data-exit')) {start('salida');draft.data.ingreso_id=el.dataset.exit;M.recoverEntry(draft.data,db,el.dataset.exit);cursor=current().findIndex(x=>x.key==='tipo_salida');render();return;}
   if(el.hasAttribute('data-deliver')) {start('objetos');Object.assign(draft.data,{movimiento_objeto:'Entregar desde caseta',objeto_id:el.dataset.deliver});M.recoverObject(draft.data,db,el.dataset.deliver);cursor=current().findIndex(x=>x.key==='recibe_nombre');render();return;}
   if(el.hasAttribute('data-resume')) {
-    const source=db.drafts.find(x=>x.id===el.dataset.resume);start(source.data.operacion,source.data);draft.sourceDraft=source.id;render();return;
+    const source=db.drafts.find(x=>x.id===el.dataset.resume);start(source.data.operacion,source.data);draft.sourceDraft=source.id;draft.changes=M.clone(source.changes||[]);cursor=Math.max(0,current().findIndex(step=>step.key===source.stepKey));render();sendReadyRequests(draft);refreshPending();return;
   }
   if(el.hasAttribute('data-return')) {
     const t=db.tags.find(x=>x.id===el.dataset.return);t.status='Devuelto';t.updated=M.now();db.events.push({id:M.uid(),action:'recuperar_tag',tag:t.number,time:t.updated,vigilante:'Vigilante Demo'});persist();render();return;
@@ -1214,23 +1264,25 @@ async function handleAction(event) {
     case 'back':capture(current()[cursor]);cursor=Math.max(0,cursor-1);error='';render();break;
     case 'cancel':capture(current()[cursor]);showCancelDialog();break;
     case 'keep':app.querySelector('#cancel-dialog')?.close();break;
-    case 'discard':sessionStorage.removeItem(openCaseKey);W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';render();break;
+    case 'discard':if(draft.sourceDraft){db.drafts=db.drafts.filter(row=>row.id!==draft.sourceDraft);persist();}sessionStorage.removeItem(openCaseKey);W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';render();break;
     case 'portal-login':
+    case 'pause':
     case 'save-draft':{
       if(saveBusy)break;
       saveBusy=true;
       try{
-        if(el.dataset.act==='portal-login')capture(current()[cursor]);
+        const pausing=el.dataset.act==='pause';
+        if(pausing || el.dataset.act==='portal-login')capture(current()[cursor]);
         await Photos.savePhoto(draft.data);
         const next=M.clone(db);
         next.drafts=next.drafts.filter(x=>x.id!==draft.sourceDraft);
-        next.drafts.push({id:draft.sourceDraft||M.uid(),data:M.clone(draft.data),status:'Borrador',created:M.now(),changes:draft.changes,vigilante:'Vigilante Demo'});
+        next.drafts.push({id:draft.sourceDraft||M.uid(),data:M.clone(draft.data),status:pausing?'En pausa':'Borrador',stepKey:current()[cursor].key,created:draft.created,updated:M.now(),changes:draft.changes,vigilante:'Vigilante Demo'});
         localStorage.setItem(storageKey,JSON.stringify(next));db=next;sessionStorage.removeItem(openCaseKey);
         if(el.dataset.act==='portal-login'){
           sessionStorage.setItem('caseta-regreso',next.drafts.at(-1).id);
           if(location.origin==='https://neibora.com'){(await import('./google-session.js')).forgetGoogleSession();location.reload();}else location.assign('/portal/#login');return;
         }
-        view='home';render();
+        view=pausing?'queue':'home';queuePage=0;render();refreshPending();
       }catch(e){error='No se guardó el borrador: '+e.message;render();}finally{saveBusy=false;}
       break;
     }
@@ -1243,6 +1295,9 @@ async function handleAction(event) {
     case 'clear-file':{const step=current()[cursor];answer(step,undefined);render();break;}
     case 'home':view='home';render();break;
     case 'list':view='list';render();break;
+    case 'queue':view='queue';queuePage=0;render();refreshPending();break;
+    case 'queue-next':queuePage++;render();break;
+    case 'queue-prev':queuePage--;render();break;
     case 'reset':db=M.newDatabase();persist();render();await Photos.clearSavedPhotos().catch(()=>{});break;
     case 'example': {
       const index=Number(document.querySelector('#example').value),example=scenarios[index];
