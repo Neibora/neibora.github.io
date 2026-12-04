@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#113e36">
+  <title>Escáner de caseta · Neibora</title>
+  <link rel="stylesheet" href="./scanner.css">
+  <link rel="manifest" href="./manifest.json">
+  <script type="module" src="./app.js"></script>
+  <script type="module" src="./offline.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="mast-inner">
+      <div class="brand">neibora<span>Caseta</span></div>
+      <span class="coto" id="coto">Cantabria</span>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <p class="demo-label">Prototipo · Datos ficticios</p>
+      <h1>Escáner de caseta</h1>
+      <p>Lee un pase QR o toma una foto de referencia.</p>
+    </div>
+    <div class="workspace">
+      <section class="panel scanner" aria-label="Cámara del escáner">
+        <div class="mode-picker" role="group" aria-label="Tipo de captura">
+          <button type="button" data-mode="qr" aria-pressed="true">Leer QR</button>
+          <button type="button" data-mode="foto" aria-pressed="false">Tomar foto</button>
+        </div>
+        <div class="viewfinder" id="viewfinder">
+          <video id="camera" playsinline muted aria-label="Vista en vivo de la cámara" hidden></video>
+          <img id="snapshot" alt="Foto de referencia tomada en esta sesión" hidden>
+          <div class="corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="camera-prompt" id="camera-prompt">
+            <p id="camera-caption">Coloca un código frente a la cámara.</p>
+            <button type="button" class="button view-action" id="open-camera">Abrir cámara</button>
+          </div>
+          <span id="camera-live" class="live" hidden>Cámara activa</span>
+        </div>
+        <div class="controls">
+          <button type="button" class="button primary" id="take-photo" hidden>Tomar la foto</button>
+          <button type="button" class="button secondary" id="stop-camera" hidden>Cerrar cámara</button>
+          <button type="button" class="button secondary" id="delete-photo" hidden>Descartar foto</button>
+          <button type="button" class="button secondary" id="choose-image">Leer QR de una imagen</button>
+          <input type="file" id="image-file" accept="image/*" hidden>
+        </div>
+        <p id="camera-note" class="hint">También puedes elegir un QR guardado en tu teléfono.</p>
+        <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+        <section id="result" class="result" aria-labelledby="result-title" hidden>
+          <p class="valid-label">✓ Firma de demostración verificada</p>
+          <h2 id="result-title" tabindex="-1">Datos recuperados</h2>
+          <p id="issuer"></p>
+          <dl id="fields"></dl>
+          <p class="hint">La lectura recupera los datos del pase. El ingreso físico se confirma por separado en caseta.</p>
+        </section>
+      </section>
+      <aside class="panel samples" aria-labelledby="samples-title">
+        <h2 id="samples-title">Pases de prueba</h2>
+        <p>Prueba una lectura aquí o muestra el código en otra pantalla para escanearlo.</p>
+        <div id="sample-list"></div>
+        <p id="offline-status" class="hint offline" role="status">La primera carga requiere conexión.</p>
+      </aside>
+    </div>
+    <noscript>Activa JavaScript para usar la cámara y leer los pases de demostración.</noscript>
+  </main>
+</body>
+</html>
