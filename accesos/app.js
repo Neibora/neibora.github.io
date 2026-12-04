@@ -623,13 +623,13 @@ function finishMenu(cancel=false) {
   if(!destinationMenu.stack.length){
     if(!cancel){
       const rows=destinationMenu.rows;
-      replaceDestinations(rows);draft.data.destinos_confirmados=true;recordChange('destinos',M.clone(rows),destinationMenu.original);requestsWhenReady();
+      replaceDestinations(rows);draft.data.destinos_confirmados=true;recordChange('destinos',M.clone(rows),destinationMenu.original);
     }else syncPickerHomes();
     destinationMenu=null;
   }else if(cancel || state.level==='numero'){
     syncPickerHomes();
-    if(!cancel)requestsWhenReady();
   }
+  if(!cancel)requestsWhenReady();
   error='';render();
 }
 function wizard() {
@@ -1123,6 +1123,7 @@ async function handleAction(event) {
     }
     case 'defer-backing': {
       const step=current()[cursor];capture(step);
+      requestsWhenReady();
       if(step.collection==='autorizaciones'){step.local.resultado='Pendiente de verificar';step.local.verificado='No';}
       else step.local.verificado='No';
       cursor=current().findIndex(x=>x.key===step.collection+'.manage')+1;error='';render();break;
