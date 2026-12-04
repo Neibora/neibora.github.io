@@ -6,7 +6,7 @@ import * as Photos from './foto-anuncio.js';
 import {answerOverview,answerBadge} from './respuestas.js';
 import * as Vehicle from './vehiculo.js';
 const app=document.querySelector('#app'), storageKey='neibora-accesos-demo-v2';
-let db, flow, draft, cursor=0, view='home', saved, filter='Todos', query='', error='', cancelOpen=false, saveBusy=false, destinationMenu=null;
+let db, flow, draft, cursor=0, view='home', saved, filter='Todos', query='', error='', saveBusy=false, destinationMenu=null;
 let activeCallId = null;
 const activeTransfers=new Set();
 const obsolete=r=>['Cancelada','Invalidada por cambios','Vencida'].includes(r.status);
@@ -381,7 +381,7 @@ function question(step) {
       return '<button type="button" class="tile" data-value="'+esc(o.value)+'" aria-pressed="'+chosen+'" data-search="'+esc(o.label.toLowerCase())+'"><strong>'+esc(o.label)+'</strong>'+(chosen?'<small>✓ Seleccionado</small>':'')+'</button>';
     }).join('')+'</div>';
     if(!opts.length) html+='<p class="empty">No hay opciones disponibles. Vuelve para revisar el origen o guarda el borrador.</p>';
-    if(type!=='checklist') html+='<p class="muted mini">Toca una opción para avanzar.</p>';
+
   } else {
     html+='<label for="answer">'+esc(title(step))+(f.getAttribute('obligatorio')==='true'?' · obligatorio':' · opcional')+'</label>';
     if(type==='archivo') html+='<input id="answer" type="file" accept=".pdf,.png,.jpg,.jpeg"><p class="muted mini">Usa un archivo ficticio. Se conserva solo su nombre, tamaño y tipo; no se sube su contenido.</p>'+(value?'<div class="notice">Referencia guardada: '+esc(value.name)+'. Puedes continuar sin adjuntarla otra vez.</div>'+button('Quitar referencia','clear-file'):'');
@@ -606,7 +606,7 @@ async function scanEntryPass(autoStart = false) {
       (step.manage && step.collection === 'destinos' && draft.data.destinos_confirmados === false) ||
       (step.field && E.fieldError(step, catalog(step))));
     cursor = missing >= 0 ? nextQuestionIndex(list, missing) : list.length - 1;
-    error = ''; cancelOpen = false;
+    error = '';
     render();
   } catch (err) {
     const feedback = app.querySelector('#error');
@@ -637,7 +637,7 @@ function wizard() {
   const pct=Math.round((cursor+1)/list.length*100);
   const groups=[...new Set(list.filter(s=>s.group).map(s=>s.group))];
   const navigation='<nav class="step-navigation" aria-label="Navegación del registro"><label>Ir a sección <select data-step-navigation><option value="">Elegir sección</option>'+groups.map(g=>'<option value="'+esc(g.getAttribute('nombre'))+'">'+esc(g.getAttribute('nombre'))+'</option>').join('')+'</select></label>'+(!step.summary?'<button class="btn" data-jump="summary">Resumen</button>':'')+'</nav>';
-  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+(!destinationMenu?answerOverview(list,draft,cursor,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>'+(cancelOpen?'<div class="notice warn">¿Quieres conservar lo capturado como borrador?<div class="actions">'+button('Guardar borrador y volver','save-draft')+button('Descartar y volver','discard')+button('Seguir capturando','keep')+'</div></div>':''))+(!destinationMenu?navigation:'')+'</section>'+communicationsPanel(draft.data)+'</div>';
+  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+(!destinationMenu?answerOverview(list,draft,cursor,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+(!destinationMenu?navigation:'')+'</section>'+communicationsPanel(draft.data)+'</div>';
 }
 function qrRequestStatus(request) {
   if (!request.qrPass || request.simulation===false) return '';
@@ -755,6 +755,91 @@ function postLink(record) {
 function savedPage() {
   return '<section class="panel saved"><span class="success-icon" aria-hidden="true">✓</span><span class="eyebrow">Registro ficticio guardado</span><h1>'+esc(saved.status)+'</h1><p>'+timestamp(saved.time)+' · Vigilante Demo</p><div class="notice">'+(saved.action==='entrada'?'Se registró la entrada física a los destinos permitidos.':saved.action==='llamada'?'La llamada simulada no creó una entrada.':saved.action==='hechos'?'Se registró la salida física. El movimiento especial sigue pendiente de respaldo.':saved.action==='salida'?'La salida física y la recuperación del tag se guardaron por separado.':'Registro de demostración guardado en este navegador.')+'</div><details><summary>Datos del registro</summary>'+liveSummary(saved.data)+'</details><div class="actions">'+(saved.action==='llamada'&&M.allowedDestinations(saved.data).length?button('Continuar a Entrada','call-entry',true):'')+button('Nuevo movimiento','home',true)+button('Ver personas / pendientes','list')+'</div></section>';
 }
+function showCancelDialog(){
+  if(app.querySelector('#cancel-dialog'))return;
+  const dialog=document.createElement('dialog');
+  dialog.id='cancel-dialog';
+  dialog.setAttribute('aria-labelledby','cancel-title');
+  dialog.innerHTML='<h2 id="cancel-title">¿Salir del registro?</h2>'+button('Guardar borrador','save-draft',true)+button('Seguir capturando','keep')+button('Descartar registro','discard');
+  app.append(dialog);
+  dialog.addEventListener('close',()=>{dialog.remove();app.querySelector('[data-act="cancel"]')?.focus({preventScroll:true});},{once:true});
+  dialog.showModal();
+}
+let lastOptionsKey='', optionsPage=0;
+let contentObserver;
+function fitWizardContent(){
+  contentObserver?.disconnect();
+  const content=app.querySelector('.wizard-content');
+  if(!content)return;
+  const footer=app.querySelector('.wizard-dock');
+  const pager=document.createElement('nav');
+  pager.className='screen-pages';
+  pager.setAttribute('aria-label','Contenido de la pregunta');
+  pager.hidden=true;
+  pager.innerHTML='<button type="button" aria-label="Ver parte anterior">‹</button><span aria-live="polite"></span><button type="button" aria-label="Ver parte siguiente">›</button>';
+  footer.before(pager);
+  function sync(){
+    const extra=pager.hidden?0:pager.offsetHeight+(parseFloat(getComputedStyle(app).rowGap)||0);
+    pager.hidden=content.scrollHeight-content.clientHeight<=extra+1;
+    if(pager.hidden)return;
+    const span=Math.max(1,content.clientHeight-48);
+    const pages=Math.ceil((content.scrollHeight-content.clientHeight)/span)+1;
+    const atEnd=content.scrollHeight-content.clientHeight-content.scrollTop<=1;
+    pager.firstElementChild.disabled=content.scrollTop<=1;
+    pager.lastElementChild.disabled=atEnd;
+    pager.querySelector('span').textContent='Parte '+(atEnd?pages:1+Math.round(content.scrollTop/span))+' de '+pages;
+  }
+  function move(direction){
+    content.scrollTop+=direction*Math.max(1,content.clientHeight-48);sync();
+  }
+  pager.firstElementChild.onclick=()=>move(-1);
+  pager.lastElementChild.onclick=()=>move(1);
+  content.addEventListener('scroll',sync,{passive:true});
+  contentObserver=new ResizeObserver(sync);
+  for(const element of [content,...content.children])contentObserver.observe(element);
+  sync();
+}
+
+function pageOptions(){
+  const grid=app.querySelector('.question .tiles');
+  const content=app.querySelector('.wizard-content');
+  if(!grid || !content)return;
+  const menu=destinationMenu?.stack.at(-1);
+  const key=JSON.stringify([draft.id,current()[cursor]?.key,menu?.level,menu?.coto,menu?.lugar,menu?.calle]);
+  if(key!==lastOptionsKey){optionsPage=0;lastOptionsKey=key;}
+  const buttons=[...grid.children];
+  const picker=app.querySelector('#reference-search');
+  const choices=buttons.filter(b=>!picker?.value || searchable(b.dataset.search).includes(searchable(picker.value)));
+  let pager=content.querySelector('.option-pages');
+  pager?.remove();
+  for(const b of buttons)b.hidden=!choices.includes(b);
+  if(!choices.length || content.scrollHeight<=content.clientHeight+1 || !matchMedia('(max-width: 850px), (max-height: 750px)').matches)return;
+  pager=document.createElement('nav');
+  pager.className='option-pages';
+  pager.setAttribute('aria-label','Páginas de opciones');
+  pager.innerHTML='<button type="button" aria-label="Opciones anteriores">‹</button><span aria-live="polite"></span><button type="button" aria-label="Opciones siguientes">›</button>';
+  grid.after(pager);
+  const cols=Math.max(1,getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+  let size=cols;
+  // Measure the tallest tile so changing pages never hides the controls.
+  const tallest=Math.max(...choices.map(b=>b.getBoundingClientRect().height));
+  const spare=content.clientHeight-(content.scrollHeight-grid.offsetHeight);
+  size=Math.max(cols,cols*Math.floor((spare+6)/(tallest+6)));
+  const pages=Math.ceil(choices.length/size);
+  optionsPage=Math.min(optionsPage,pages-1);
+  function show(){
+    choices.forEach((b,i)=>b.hidden=Math.floor(i/size)!==optionsPage);
+    pager.firstElementChild.disabled=optionsPage===0;
+    pager.lastElementChild.disabled=optionsPage===pages-1;
+    pager.querySelector('span').textContent=(optionsPage+1)+' / '+pages;
+    content.scrollTop=0;
+  }
+  pager.firstElementChild.onclick=()=>{optionsPage--;show();};
+  pager.lastElementChild.onclick=()=>{optionsPage++;show();};
+  pager.hidden=pages<=1;
+  show();
+}
+window.addEventListener('resize',()=>{if(view==='wizard')pageOptions();});
 function render(focus=true) {
   const controls = document.querySelector('#page_controls');
   controls.innerHTML = view === 'home' ? demoTools() : '';
@@ -780,7 +865,7 @@ function render(focus=true) {
         const commits=question.querySelector('[data-act^="commit:"]')?.closest('.actions');
         if(commits){commits.classList.add('dock-decisions');nav.prepend(commits);}
       }
-      nav.classList.add('wizard-dock');app.append(nav);updateSendWarning();
+      nav.classList.add('wizard-dock');app.append(nav);updateSendWarning();pageOptions();fitWizardContent();
     }
   }
   if (view === 'wizard') {rememberCase();refreshEntryPermission(); if(current()[cursor]?.summary)queueMicrotask(refreshPending);}
@@ -888,7 +973,7 @@ async function close(action) {
     }
     next.events.at(-1).changes=M.clone(draft.changes);
     if(draft.sourceDraft) next.drafts=next.drafts.filter(x=>x.id!==draft.sourceDraft);
-    localStorage.setItem(storageKey,JSON.stringify(next));db=next;sessionStorage.removeItem(openCaseKey);view='saved';error='';cancelOpen=false;render();
+    localStorage.setItem(storageKey,JSON.stringify(next));db=next;sessionStorage.removeItem(openCaseKey);view='saved';error='';render();
     if(liveEntry(saved))void notifyEntry(saved);
   } catch(e) {error='No se guardó: '+e.message;render();}
   finally{saveBusy=false;app.inert=false;app.removeAttribute('aria-busy');}
@@ -1129,9 +1214,9 @@ async function handleAction(event) {
       cursor=current().findIndex(x=>x.key===step.collection+'.manage')+1;error='';render();break;
     }
     case 'back':capture(current()[cursor]);cursor=Math.max(0,cursor-1);error='';render();break;
-    case 'cancel':capture(current()[cursor]);cancelOpen=true;render();break;
-    case 'keep':cancelOpen=false;render();break;
-    case 'discard':sessionStorage.removeItem(openCaseKey);W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';cancelOpen=false;render();break;
+    case 'cancel':capture(current()[cursor]);showCancelDialog();break;
+    case 'keep':app.querySelector('#cancel-dialog')?.close();break;
+    case 'discard':sessionStorage.removeItem(openCaseKey);W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';render();break;
     case 'portal-login':
     case 'save-draft':{
       if(saveBusy)break;
@@ -1147,7 +1232,7 @@ async function handleAction(event) {
           sessionStorage.setItem('caseta-regreso',next.drafts.at(-1).id);
           if(location.origin==='https://neibora.com'){(await import('./google-session.js')).forgetGoogleSession();location.reload();}else location.assign('/portal/#login');return;
         }
-        view='home';cancelOpen=false;render();
+        view='home';render();
       }catch(e){error='No se guardó el borrador: '+e.message;render();}finally{saveBusy=false;}
       break;
     }
@@ -1190,7 +1275,7 @@ app.addEventListener('input',event=>{
     if(badge)badge.textContent='Editando respuesta';
   }
   if(input.id==='reference-search') {
-    for(const tile of document.querySelectorAll('#options .tile'))tile.hidden=!searchable(tile.dataset.search).includes(searchable(input.value));
+    optionsPage=0;pageOptions();
   }
   if(input.id==='list-search') {
     query=input.value;const pos=input.selectionStart;render(false);const replacement=document.querySelector('#list-search');replacement.focus();replacement.setSelectionRange(pos,pos);
