@@ -748,6 +748,16 @@
 				area.dispatch('loteador:iluminar');
 			}
 
+			const caseta = desarrollo_id === 'cantabria' && selection.size === 1 && selection.get('caseta_1');
+			const details = caseta && flipper?.querySelector('#Detalles');
+			if (details && window.loteadorCaseta) {
+				window.loteadorCaseta.render(details, areaToSvg(caseta), () => map.isConnected &&
+					getDesarrolloId() === 'cantabria' && selection.size === 1 && selection.get('caseta_1') === caseta);
+				flipper.querySelector('#Actions')?.replaceChildren();
+				flipper.classList.add('toggled');
+				return;
+			}
+
 			const { dataDoc, settings } = await getActiveDocs();
 			const { bindPath, idAttr } = getSettingsPaths(settings);
 
@@ -884,7 +894,7 @@ xo.listener.on(['loteador:fillCard::template'], function (args) {
 	return template
 })
 
-class SortableList extends HTMLUListElement {
+if (!customElements.get('sortable-list')) customElements.define('sortable-list', class SortableList extends HTMLUListElement {
 	connectedCallback() {
 		this.init();
 	}
@@ -927,6 +937,4 @@ class SortableList extends HTMLUListElement {
 			});
 		}
 	}
-}
-
-customElements.define('sortable-list', SortableList, { extends: 'ul' });
+}, { extends: 'ul' });

@@ -2,7 +2,7 @@
 	<xsl:param name="state:desarrollo">(location.hash || '').replace(/^#/,'')</xsl:param>
 	<xsl:template match="/">
 		<script type="text/javascript" defer="defer" src="./jquery.maphilight.js"></script>
-		<script type="text/javascript" defer="defer" src="./mapselection.js?v={$state:desarrollo}_20250121">loteador.inicializar()</script>
+		<script type="text/javascript" defer="defer" src="./mapselection.js?v={$state:desarrollo}_20261204_c1">loteador.inicializar()</script>
 		<style>
 			<![CDATA[
 #Mapa .map {
