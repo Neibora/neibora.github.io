@@ -93,11 +93,27 @@
     <Descripcion><p>Incluye a la persona titular y a sus acompañantes. Cuenta las mascotas por separado.</p></Descripcion>
   </Grupo>
   <Grupo nombre="Vehículo" condicion_necesita_identificacion="Sí">
-    <Campo tipo="opcion" etiqueta="¿Cómo ingresa?" name="medio_ingreso" obligatorio="true" omitir_captura="true"><Opcion>A pie</Opcion><Opcion>Bicicleta</Opcion><Opcion>Moto</Opcion><Opcion>Automóvil</Opcion><Opcion>Vehículo de carga</Opcion></Campo>
-    <Campo tipo="si_no" etiqueta="¿Tiene placas?" name="tiene_placas" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga" obligatorio="true" omitir_captura="true"/>
-    <Campo tipo="texto" etiqueta="Placas" name="placas" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga" condicion_tiene_placas="Sí" obligatorio="true" omitir_captura="true"/>
-    <Campo tipo="texto" etiqueta="Motivo de vehículo sin placas" name="motivo_sin_placas" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga" condicion_tiene_placas="No" obligatorio="true"/>
-    <Campo tipo="texto" etiqueta="Descripción del vehículo" name="descripcion_vehiculo" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga" obligatorio="true"/>
+    <Campo tipo="opcion" etiqueta="¿Cómo ingresa?" name="medio_ingreso" omitir_captura="true"><Opcion>A pie</Opcion><Opcion>Bicicleta</Opcion><Opcion>Moto</Opcion><Opcion>Automóvil</Opcion><Opcion>Vehículo de carga</Opcion></Campo>
+    <Campo tipo="si_no" etiqueta="¿Tiene placas?" name="tiene_placas" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga" omitir_captura="true"/>
+    <Campo tipo="texto" etiqueta="Placas" name="placas" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga" condicion_tiene_placas="Sí" omitir_captura="true"/>
+    <Campo tipo="texto" etiqueta="Motivo de vehículo sin placas" name="motivo_sin_placas" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga" condicion_tiene_placas="No"/>
+    <Campo tipo="texto" etiqueta="Descripción del vehículo" name="descripcion_vehiculo" condicion_medio_ingreso="Moto|Automóvil|Vehículo de carga"/>
+  </Grupo>
+  <Grupo nombre="Formato de salida de muebles" name="documentos" repetible="true" minimo="0" maximo="20" condicion_requiere_muebles="Sí" etiqueta_agregar="Agregar formato" etiqueta_listo="Formatos listos">
+    <Aviso clase="warn"><p>Solicita y verifica el formato de salida de muebles. Residente, Administración o Titular no sustituyen este requisito. Sin formato, guarda pendiente o registra los hechos como incidencia.</p></Aviso>
+    <Campo tipo="checklist" catalogo="origenes" etiqueta="Domicilios de origen cubiertos por el formato" name="alcance" obligatorio="true" invalida="verificado"/>
+    <Campo tipo="texto" etiqueta="Folio de salida de muebles (o adjunta documento)" name="folio"/>
+    <Campo tipo="archivo" etiqueta="Formato de salida (no adjuntar de nuevo si ya existe)" name="documento"/>
+    <Campo tipo="texto" etiqueta="Persona que autoriza el movimiento" name="autoriza_nombre" obligatorio="true"/>
+    <Campo tipo="texto" etiqueta="Descripción del movimiento de muebles" name="descripcion" obligatorio="true"/>
+    <Campo tipo="si_no" etiqueta="¿El formato corresponde al domicilio y movimiento y fue verificado?" name="verificado" obligatorio="true"/>
+  </Grupo>
+  <Grupo nombre="Tag temporal" condicion_necesita_identificacion="Sí">
+    <Campo tipo="si_no" etiqueta="¿Se entrega un tag temporal?" name="entrega_tag" obligatorio="true"/>
+    <Campo tipo="catalogo" catalogo="tags" etiqueta="Selecciona un tag disponible" name="numero_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
+    <Campo tipo="catalogo" catalogo="personas" etiqueta="Responsable del préstamo temporal" name="responsable_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
+    <Campo tipo="texto" etiqueta="Motivo de ingreso sin tag temporal" name="motivo_sin_tag" condicion_entrega_tag="No" obligatorio="true"/>
+    <Descripcion><p>Se registra un préstamo temporal. La entrega permanente de tags corresponde a otro proceso.</p></Descripcion>
   </Grupo>
   <Grupo nombre="Autorizaciones" name="autorizaciones" repetible="true" minimo="1" maximo="20" condicion_necesita_autorizacion="Sí" etiqueta_agregar="Agregar respaldo" etiqueta_listo="Autorizaciones listas">
     <Campo tipo="checklist" catalogo="destinos" etiqueta="¿Qué destinos cubre explícitamente este respaldo?" name="alcance" obligatorio="true" invalida="resultado verificado"/>
@@ -116,22 +132,6 @@
     <Campo tipo="si_no" etiqueta="¿Verificaste el respaldo para estos destinos y este movimiento?" name="verificado" obligatorio="true"/>
     <Campo tipo="opcion" etiqueta="Resultado del contacto" name="resultado" obligatorio="true"><Opcion>Autorizado</Opcion><Opcion>No autorizado</Opcion><Opcion>No contesta</Opcion><Opcion>Pendiente de verificar</Opcion></Campo>
     <Descripcion><p>El canal solo se registra. No se hacen llamadas ni envíos reales. Un documento adjunto no equivale a una autorización verificada.</p></Descripcion>
-  </Grupo>
-  <Grupo nombre="Formato de salida de muebles" name="documentos" repetible="true" minimo="0" maximo="20" condicion_requiere_muebles="Sí" etiqueta_agregar="Agregar formato" etiqueta_listo="Formatos listos">
-    <Aviso clase="warn"><p>Solicita y verifica el formato de salida de muebles. Residente, Administración o Titular no sustituyen este requisito. Sin formato, guarda pendiente o registra los hechos como incidencia.</p></Aviso>
-    <Campo tipo="checklist" catalogo="origenes" etiqueta="Domicilios de origen cubiertos por el formato" name="alcance" obligatorio="true" invalida="verificado"/>
-    <Campo tipo="texto" etiqueta="Folio de salida de muebles (o adjunta documento)" name="folio"/>
-    <Campo tipo="archivo" etiqueta="Formato de salida (no adjuntar de nuevo si ya existe)" name="documento"/>
-    <Campo tipo="texto" etiqueta="Persona que autoriza el movimiento" name="autoriza_nombre" obligatorio="true"/>
-    <Campo tipo="texto" etiqueta="Descripción del movimiento de muebles" name="descripcion" obligatorio="true"/>
-    <Campo tipo="si_no" etiqueta="¿El formato corresponde al domicilio y movimiento y fue verificado?" name="verificado" obligatorio="true"/>
-  </Grupo>
-  <Grupo nombre="Tag temporal" condicion_necesita_identificacion="Sí">
-    <Campo tipo="si_no" etiqueta="¿Se entrega un tag temporal?" name="entrega_tag" obligatorio="true"/>
-    <Campo tipo="catalogo" catalogo="tags" etiqueta="Selecciona un tag disponible" name="numero_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
-    <Campo tipo="catalogo" catalogo="personas" etiqueta="Responsable del préstamo temporal" name="responsable_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
-    <Campo tipo="texto" etiqueta="Motivo de ingreso sin tag temporal" name="motivo_sin_tag" condicion_entrega_tag="No" obligatorio="true"/>
-    <Descripcion><p>Se registra un préstamo temporal. La entrega permanente de tags corresponde a otro proceso.</p></Descripcion>
   </Grupo>
   <Grupo nombre="Salida física" condicion_operacion="salida">
     <Campo tipo="checklist" catalogo="personas_dentro" etiqueta="¿Qué personas identificadas salen?" name="personas_salen" condicion_nombres_dentro="Sí"/>
