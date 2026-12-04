@@ -13,7 +13,7 @@
             user-select: none;
             transition: transform 0.1s ease-out; ">
 			<script type="text/javascript" defer="defer" src="../../../loteador/jquery.maphilight.js"></script>
-			<script type="text/javascript" defer="defer" src="../../../loteador/mapselection.js?v={$state:desarrollo}_20250121">loteador.inicializar()</script>
+			<script type="text/javascript" defer="defer" src="../../../loteador/mapselection.js?v={$state:desarrollo}_20261204_c1">loteador.inicializar()</script>
 			<style>
 				<![CDATA[#Mapa .map {
 	background: url('../assets/desarrollos/]]><xsl:value-of select="$state:desarrollo"/><![CDATA[/loteador.png');
