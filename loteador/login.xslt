@@ -1,3 +1,6 @@
 ﻿<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-	<xsl:include href="../login.xslt"/>
+	<xsl:import href="../login.xslt"/>
+	<xsl:template name="login:script" xmlns:login="http://widgets.panaxbi.com/login">
+		<script xmlns="http://www.w3.org/1999/xhtml" src="/login.js" fetchpriority="high"/>
+	</xsl:template>
 </xsl:stylesheet>
