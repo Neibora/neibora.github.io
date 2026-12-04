@@ -84,7 +84,8 @@ export function draftFromPass(flow, original, db, pass, edits = {}) {
   if (company) primary.empresa = company;
   else delete primary.empresa;
   d.medio_ingreso = data.medium;
-  if (data.medium === 'Automóvil') d.tiene_placas = plate ? 'Sí' : 'No';
+  if (data.medium === 'Automóvil' && plate) d.tiene_placas = 'Sí';
+  else if (differentPerson || differentVehicle || d.tiene_placas !== 'No') delete d.tiene_placas;
   if (plate) d.placas = plate;
   else delete d.placas;
 

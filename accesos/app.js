@@ -213,7 +213,9 @@ if(W.removeLegacyGroupIdentities(db)){
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(label,act,primary=false)=>'<button type="button" class="btn '+(primary?'primary':'')+'" data-act="'+act+'">'+esc(label)+'</button>';
 const timestamp=t=>new Date(t).toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'});
-const current=()=>E.steps(flow,draft.data,db).filter(s=>!(s.collection==='destinos' && s.field && s.group.getAttribute('selector')==='jerarquico'));
+const current=()=>E.steps(flow,draft.data,db).filter(s=>
+  !(s.collection==='destinos' && s.field && s.group.getAttribute('selector')==='jerarquico') &&
+  !(s.collection==='autorizaciones' && draft.data.destinos?.every(dest=>dest.tipo_destino==='Domicilio') && hasRequestsForAllDestinations(draft.data)));
 const homeOptions=()=>[...flow.querySelector('Campo[name="operacion"]').children].filter(n=>n.nodeName==='Opcion');
 function persist(){localStorage.setItem(storageKey,JSON.stringify(db));}
 function start(operation,data) {
@@ -393,16 +395,17 @@ function question(step) {
 }
 function manage(step) {
   const list=draft.data[step.collection]||[],g=step.group;
-  return '<h2 id="question-title" tabindex="-1">'+esc(g.getAttribute('nombre'))+'</h2>'+notices(step)+list.map((x,i)=>'<div class="card"><b>'+esc(step.collection==='destinos'?M.destLabel(x):step.collection==='personas'?x.nombre:step.collection==='autorizaciones'?[x.respaldo,x.autoriza_nombre,x.resultado].filter(Boolean).join(' · '):[x.folio||x.documento?.name||'Sin documento',x.verificado==='Sí'?'Verificado':'Pendiente'].join(' · '))+'</b>'+(step.collection==='destinos' && draft.data.operacion==='entrada'?'<br>'+destinationBadge(x,draft.data.autorizaciones):'')+'<div class="actions"><button class="link" data-edit="'+i+'">Revisar</button><button class="link" data-remove="'+i+'">Eliminar</button></div></div>').join('')+(!list.length?'<p class="empty">Sin registros. Puedes continuar pendiente si falta el formato.</p>':'')+'<div class="actions">'+button(g.getAttribute('etiqueta_agregar'),'add')+'</div>';
+  return '<h2 id="question-title" tabindex="-1">'+esc(g.getAttribute('nombre'))+'</h2>'+notices(step)+list.map((x,i)=>'<div class="card"><b>'+esc(step.collection==='destinos'?M.destLabel(x):step.collection==='personas'?x.nombre:step.collection==='autorizaciones'?[x.respaldo,x.autoriza_nombre,x.resultado].filter(Boolean).join(' · '):[x.folio||x.documento?.name||'Sin documento',x.verificado==='Sí'?'Verificado':'Pendiente'].join(' · '))+'</b>'+'<div class="actions"><button class="link" data-edit="'+i+'">Revisar</button><button class="link" data-remove="'+i+'">Eliminar</button></div></div>').join('')+(!list.length?'<p class="empty">Sin registros. Puedes continuar pendiente si falta el formato.</p>':'')+'<div class="actions">'+button(g.getAttribute('etiqueta_agregar'),'add')+'</div>';
 }
 function summary() {
   const d=draft.data,allowed=M.allowedDestinations(d),ordinary=M.derived(d,db).necesita_autorizacion==='Sí';
-  let html='<h2 id="question-title" tabindex="-1">Revisa antes de registrar</h2><p class="muted">Obtener autorización y registrar el ingreso físico son eventos distintos.</p>'+liveSummary(d);
+  let html=d.operacion==='entrada'
+    ? '<h2 id="question-title" tabindex="-1">¿Está autorizada la entrada?</h2>'+communicationsPanel(d)+'<details><summary>Datos de la entrada</summary>'+liveSummary(d)+'</details>'
+    : '<h2 id="question-title" tabindex="-1">Revisa antes de registrar</h2>'+liveSummary(d);
   if(ordinary && allowed.length<(d.destinos||[]).length && allowed.length) html+='<div class="notice warn"><b>Acceso limitado a los destinos autorizados.</b><p>Permitidos: '+esc(allowed.map(M.destLabel).join('; '))+'</p><p>Excluidos: '+esc(d.destinos.filter(x=>!allowed.includes(x)).map(M.destLabel).join('; '))+'</p><label class="check"><input type="checkbox" id="limited" '+(d.alcance_limitado?'checked':'')+'>Confirmo expresamente el alcance limitado; los demás destinos quedan excluidos.</label></div>';
   if(M.derived(d,db).requiere_muebles==='Sí'&&!M.furnitureValid(d)) html+='<div class="notice warn">Formato de muebles faltante o sin verificar. Guarda pendiente. Si una salida física ya ocurrió, registra sus hechos e incidencia sin autorizar el movimiento.</div>';
   const action=d.operacion==='entrada'?'entrada':d.operacion==='salida'?'salida':d.operacion==='objetos'?'objeto':d.operacion==='emergencia'?(d.emergencia_activa==='Sí'?'emergencia':'entrada'):null;
   if(action)html+=publicationPanel(W.publications(d,{id:'vista_previa',action,time:M.now(),status:action==='entrada'?'Entrada propuesta; aún no registrada':action==='salida'?'Salida propuesta; aún no registrada':'Movimiento propuesto',vigilante:'Vigilante Demo'},W.policyFromFlow(flow)),'Mensaje para el grupo');
-  if (d.operacion === 'entrada') html += finalCallsPanel(d);
   if (action === 'entrada') html += '<p id="entry-permission" class="notice" aria-live="polite" hidden></p>';
   html+='<div class="actions">'+[...flow.querySelectorAll('Acciones > Accion')].filter(n=>E.visible(n,M.derived(d,db))).map(n=>button(n.getAttribute('etiqueta'),'commit:'+n.getAttribute('id'),!['pendiente','denegacion'].includes(n.getAttribute('id')))).join('')+'</div>';
   return html;
@@ -475,7 +478,7 @@ function destinationPicker() {
     html+=''+tiles(numbers,'numero')+'';
   }
   if(state.level==='detalle')html+='<label for="menu-detail">Detalle opcional</label><input id="menu-detail" autocomplete="off">';
-  html+='<div role="alert">'+esc(error)+'</div><div class="actions">'+button('Continuar','menu-next',true)+button('Cancelar','menu-cancel')+'</div><details class="chosen-homes" '+(!rows.length?'hidden':'')+'><summary>Destinos · '+rows.length+'</summary>'+rows.map(x=>'<div class="card">'+esc(M.destLabel(x))+' · '+destinationBadge(x,draft.data.autorizaciones)+'</div>').join('')+'</details>';
+  html+='<div role="alert">'+esc(error)+'</div><div class="actions">'+button('Continuar','menu-next',true)+button('Cancelar','menu-cancel')+'</div><details class="chosen-homes" '+(!rows.length?'hidden':'')+'><summary>Destinos · '+rows.length+'</summary>'+rows.map(x=>'<div class="card">'+esc(M.destLabel(x))+'</div>').join('')+'</details>';
   return html;
 }
 function requestsWhenReady() {
@@ -497,10 +500,6 @@ function nextQuestionIndex(list, index, fromStep) {
     const step = list[index];
     if(step.key==='captura_inicial' && d.operacion==='entrada' && d.captura_inicial?.revisado && !E.fieldError(step)){
       index++;
-      continue;
-    }
-    if (step.collection === 'autorizaciones' && fromStep?.collection !== 'autorizaciones' && hasRequestsForAllDestinations(d)) {
-      while (index < list.length - 1 && list[index].collection === 'autorizaciones') index++;
       continue;
     }
     if (!d.pase_qr) break;
@@ -637,7 +636,7 @@ function wizard() {
   const pct=Math.round((cursor+1)/list.length*100);
   const groups=[...new Set(list.filter(s=>s.group).map(s=>s.group))];
   const navigation='<nav class="step-navigation" aria-label="Navegación del registro"><label>Ir a sección <select data-step-navigation><option value="">Elegir sección</option>'+groups.map(g=>'<option value="'+esc(g.getAttribute('nombre'))+'">'+esc(g.getAttribute('nombre'))+'</option>').join('')+'</select></label>'+(!step.summary?'<button class="btn" data-jump="summary">Resumen</button>':'')+'</nav>';
-  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+(!destinationMenu?answerOverview(list,draft,cursor,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+(!destinationMenu?navigation:'')+'</section>'+communicationsPanel(draft.data)+'</div>';
+  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+(!destinationMenu?answerOverview(list,draft,cursor,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+(!destinationMenu?navigation:'')+'</section>'+(draft.data.operacion==='entrada'?'':communicationsPanel(draft.data))+'</div>';
 }
 function qrRequestStatus(request) {
   if (!request.qrPass || request.simulation===false) return '';
@@ -662,39 +661,34 @@ function refreshEntryPermission() {
   }
   notice.hidden = !confirm.disabled;
 }
-function finalCallsPanel(d) {
-  const pending=(d.destinos||[]).filter(dest=>dest.tipo_destino==='Domicilio' && M.destinationState(dest,d.autorizaciones)==='Pendiente');
-  if(!pending.length)return '';
-  const requests=W.pendingCalls(d);
-  const rows=pending.map(destination=>{
-    const request=requests.find(row=>row.destinationId===destination.id);
+function callControls(destination,request){
     const config=[...flow.querySelectorAll('GrupoWhatsApp')].find(node=>node.getAttribute('coto')===destination.coto);
     const phone=config?.getAttribute('telefono');
     const label=M.destLabel(destination);
     const dial=/^\+52\d{10}$/.test(phone)?'<a class="btn primary call-home" aria-label="Llamar por '+esc(label)+'" href="tel:'+phone+'">Llamar · '+phone.slice(3)+'</a>':'<p>Teléfono sin configurar para '+esc(destination.coto)+'.</p>';
-    if(!request)return '<div class="card"><strong>'+esc(label)+'</strong><p>Pendiente de autorización</p>'+dial+'</div>';
+    if(!request)return dial;
     const id=esc(request.id);
     const expanded = request.id === activeCallId;
     const choices = ['Autorizado', 'No autorizado', 'No contesta'].map(result =>
       `<button type="button" class="btn" data-call-id="${id}" data-call-result="${result}">${result}</button>`
     ).join('');
-    return `<div class="card"><strong>${esc(label)}</strong>
-      <p>Mensaje · ${esc(request.status)}</p>
+    return `
+
       ${request.phoneFollowUp ? '<p>Última llamada · ' + esc(request.phoneFollowUp.result) + '</p>' : ''}
       ${dial}
       <button type="button" class="btn" data-call-request="${id}" aria-expanded="${expanded}" aria-label="Registrar resultado de llamada a ${esc(label)}">Registrar resultado</button>
       ${expanded ? `<div role="group" aria-label="Resultado de la llamada a ${esc(label)}"><p>¿Cuál fue el resultado de la llamada?</p>
         <div class="actions">${choices}<button type="button" class="btn" data-call-cancel>Cancelar llamada</button></div></div>` : ''}
-    </div>`;
-  });
-  return `<section aria-labelledby="calls-heading"><h3 id="calls-heading">Domicilios sin respuesta</h3>
-    ${rows.join('')}</section>`;
-}
+    `;
+ }
 function communicationsPanel(d) {
   const requests = (d.solicitudes_whatsapp || []).filter(r=>!destinationMenu || destinationMenu.rows.some(row=>row.id===r.destinationId));
-  if(!requests.length)return '';
+  const finalEntry=d.operacion==='entrada' && current()[cursor]?.summary;
+  const pendingHomes=finalEntry?(d.destinos||[]).filter(dest=>dest.tipo_destino==='Domicilio' && M.destinationState(dest,d.autorizaciones)==='Pendiente'):[];
+  if(!requests.length && !pendingHomes.length)return '';
   const relevant=requests.filter(r=>r.simulation!==false || !obsolete(r));
-  if(!relevant.length)return '';
+  if(!relevant.length && !pendingHomes.length)return '';
+  const calls=finalEntry?W.pendingCalls(d):[];
   const cards = relevant.map(request => {
     const destination = d.destinos?.find(row => row.id === request.destinationId);
     const canReply = request.simulation!==false && !request.expired && ['Esperando respuesta simulada', 'No contesta'].includes(request.status);
@@ -706,6 +700,7 @@ function communicationsPanel(d) {
     });
     return `<div class="card"><b>${esc(destination ? M.destLabel(destination) : request.destinationLabel || request.coto)}</b><br>
       ${destination && !['Cancelada','Invalidada por cambios','Vencida'].includes(request.status) ? destinationBadge(destination, d.autorizaciones, request.status) : '<span class="badge">' + esc(request.status) + '</span>'}${qrRequestStatus(request)}
+      ${pendingHomes.includes(destination) && !obsolete(request)?callControls(destination,calls.find(row=>row.destinationId===destination.id)):''}
       ${request.delivery?'<p class="mini">'+esc(request.delivery)+'</p>':''}
       ${request.apiError ? '<p class="mini" role="status">'+esc(request.apiError)+'</p>'+'<button class="btn" type="button" data-retry-request="'+esc(request.id)+'">Reintentar</button>' : ''}
       ${request.expired ? '<p class="mini">Venció el plazo del mensaje de autorización.</p>' : ''}
@@ -716,6 +711,9 @@ function communicationsPanel(d) {
       ${request.phoneFollowUp ? '<p>Resultado de llamada · ' + esc(request.phoneFollowUp.result) + '</p>' : ''}
     </div>`;
   });
+  for(const dest of pendingHomes.filter(dest=>!relevant.some(r=>!obsolete(r) && r.destinationId===dest.id))){
+    cards.push('<div class="card"><b>'+esc(M.destLabel(dest))+'</b><p>Pendiente de autorización</p>'+callControls(dest)+'</div>');
+  }
   const prepare = requests.some(r => r.status === 'Invalidada por cambios') ? button('Revisar y continuar','prepare-requests') : '';
   return `<div class="communications panel"><h3>Autorizaciones por domicilio</h3>
     ${cards.join('')}${prepare}</div>`;
