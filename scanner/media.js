@@ -160,5 +160,5 @@ export function createScannerCamera(video, {onInterrupted} = {}) {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pagehide', interrupt);
   }
-  return {start, stop, scan, snapshot, dispose};
+  return {start, stop, scan, pauseScan: () => clearTimeout(timer), snapshot, dispose};
 }

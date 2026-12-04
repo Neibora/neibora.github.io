@@ -20,7 +20,7 @@ button:disabled { opacity: .65; cursor: progress; }
 .mast-inner { min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 15px; }
 .brand { display: flex; align-items: center; gap: 14px; font-weight: 820; letter-spacing: -.06em; font-size: 25px; line-height: 1; }
 .brand span { font-size: 13px; font-weight: 550; color: #c2d9ce; letter-spacing: .01em; padding-left: 14px; border-left: 1px solid #67897b; }
-.coto { font-size: 14px; font-weight: 650; }
+.coto { min-height: 44px; padding: 6px 10px; margin-left: 6px; border: 1px solid #b6c5bc; border-radius: 8px; background: white; color: #113e36; font: inherit; font-weight: 650; }
 main { padding-block: clamp(24px, 5vw, 54px); }
 .intro { margin-bottom: 24px; }
 h1, h2, h3, p, dl, dd { margin: 0; }

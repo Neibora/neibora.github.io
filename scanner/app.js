@@ -9,7 +9,7 @@ const openButton = byId('open-camera');
 const photo = byId('snapshot');
 const result = byId('result');
 const tabs = [...document.querySelectorAll('[data-mode]')];
-const cotos = new Map([['cantabria','Cantabria'], ['asturias','Asturias'], ['galicia','Galicia'], ['andalucia','Andalucía']]);
+const cotos = new Map(SAMPLES.map(sample=>[sample.slug,sample.coto]));
 let mode = 'qr';
 let coto = '';
 let phase = 'idle';
@@ -71,8 +71,9 @@ function setCoto() {
   try { fragment = decodeURIComponent(location.hash.slice(1)); } catch { fragment = '?'; }
   coto = (fragment || 'cantabria').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   reset();
-  byId('coto').textContent = cotos.get(coto) || 'Coto desconocido';
-  if (!cotos.has(coto)) notify('El coto del enlace no se reconoce. Para probar estos pases, abre el escáner de Cantabria.', true);
+  byId('coto').value = cotos.has(coto) ? coto : '';
+  byId('sample-list').replaceChildren(...SAMPLES.filter(sample=>sample.slug===coto).map(makeSample));
+  if (!cotos.has(coto)) notify('El coto del enlace no se reconoce. Selecciona el coto de la caseta.', true);
 }
 
 function cameraError(error) {
@@ -254,5 +255,6 @@ byId('take-photo').addEventListener('click', async () => {
 });
 window.addEventListener('pagehide', reset);
 window.addEventListener('hashchange', setCoto);
-byId('sample-list').replaceChildren(...SAMPLES.map(makeSample));
+byId('coto').append(...[...cotos].map(([slug,label]) => new Option(label,slug)));
+byId('coto').addEventListener('change', event => { location.hash=event.target.value; });
 setCoto();

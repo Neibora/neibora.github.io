@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es-MX">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pases QR de prueba · Neibora</title>
+<style>
+  :root {color-scheme:light; font-family:system-ui,sans-serif; color:#173b36; background:#f3f6f2}
+  * {box-sizing:border-box}
+  body {margin:0}
+  main {max-width:65rem; margin:auto; padding:clamp(1rem,4vw,3rem)}
+  header {border-bottom:1px solid #c9d9d2; padding-bottom:1.5rem}
+  h1 {margin:.8rem 0 .35rem; font-size:clamp(1.9rem,5vw,3rem); letter-spacing:-.045em;line-height:1.1}
+  h2 {font-size:1.5rem;margin:1.7rem 0 .6rem}
+  h3 {font-size:1.08rem; margin:0}
+  p {line-height:1.5}
+  a {color:#0d624f;text-underline-offset:3px}
+  a:focus-visible {outline:3px solid #9c5818;outline-offset:3px}
+  nav,.downloads {display:flex;flex-wrap:wrap;gap:8px}
+  nav a,.downloads a,.back,.download-png {display:inline-flex;align-items:center;min-height:44px;padding:.6rem .9rem}
+  .back {padding-left:0}
+  nav a {font-weight:600}
+  .downloads a {border:1px solid #246554;border-radius:10px;text-decoration:none;font-weight:650}
+  .downloads a:first-child {color:white;background:#145d4f}
+  .cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+  article {display:grid;grid-template-columns:minmax(100px,47%) minmax(0,1fr);align-items:center;gap:.6rem;padding:1rem;background:#fff;border:1px solid #ccdad3;border-radius:14px}
+  .code {display:block;aspect-ratio:1;border-radius:3px}
+  img {display:block;width:100%;height:auto;image-rendering:pixelated}
+  article p {margin:.35rem 0 .1rem;font-size:.95rem}
+  .download-png {padding-left:0}
+  @media (max-width:720px) {article {display:flex;flex-direction:column;align-items:stretch;padding:.65rem}.code {width:100%;max-width:280px;align-self:center}}
+  @media (max-width:390px) {article h3 {font-size:1rem}article p {font-size:.86rem}}
+</style>
+<main>
+  <header>
+    <a class="back" href="/accesos/">← Volver a la caseta</a>
+    <h1>Pases QR de prueba</h1>
+    <p>Dos pases ficticios por coto. Muestra un código al escáner de la caseta desde otra pantalla o imprime la hoja.</p>
+    <div class="downloads">
+      <a href="./pases-neibora.pdf" download>Descargar hoja PDF</a>
+      <a href="./pases-neibora.zip" download>Descargar los 8 PNG</a>
+    </div>
+  </header>
+  <nav aria-label="Ir al coto"></nav>
+  <div id="pases"></div>
+  <noscript>Los ocho pases también están disponibles en el PDF y el ZIP.</noscript>
+</main>
+<script type="module">
+  import {SAMPLES} from '/scanner/demo-qr.js?v=caseta-placas-cotos-4';
+  const gallery=document.querySelector('#pases');
+  function element(tag,text) {
+    const node=document.createElement(tag);
+    if(text)node.textContent=text;
+    return node;
+  }
+  for (const coto of ['Asturias','Cantabria','Galicia','Andalucía']) {
+    const section=element('section');
+    const heading=element('h2',coto);
+    heading.id=coto.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    const jump=element('a',coto);
+    jump.href='#'+heading.id;
+    document.querySelector('nav').append(jump);
+    section.setAttribute('aria-labelledby',heading.id);
+    const cards=element('div');
+    cards.className='cards';
+    for (const pass of SAMPLES.filter(item=>item.coto===coto)) {
+      const card=element('article');
+      const url=new URL(pass.src,new URL('/scanner/',location.origin)).href;
+      const caption=pass.role==='v'?'Visita':'Reparto';
+      const zoom=element('a');
+      zoom.href=url; zoom.className='code';
+      const img=element('img');
+      img.alt='Abrir QR '+pass.reference+' de '+coto+' a tamaño completo';
+      img.src=url;
+      zoom.append(img);
+      const body=element('div');
+      const title=element('h3',caption+' · '+pass.reference);
+      const destination=element('p',pass.street+' · Casa '+pass.number);
+      const png=element('a','Descargar PNG');
+      png.className='download-png';png.href=url;png.download=pass.reference+'.png';
+      png.setAttribute('aria-label','Descargar PNG del pase '+pass.reference);
+      body.append(title,destination,png);
+      card.append(zoom,body);cards.append(card);
+    }
+    section.append(heading,cards);gallery.append(section);
+  }
+</script>
+</html>

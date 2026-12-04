@@ -1,12 +1,15 @@
 // Cache only the scanner and the fictitious cards shipped with it.
-const version = 'neibora-scanner-demo-20261204-1';
+const version = 'neibora-scanner-demo-20261204-cotos-2';
 const scope = self.registration.scope;
 const appUrl = path => new URL(path, scope).href;
 const startPage = appUrl('index.html');
 const files = [
   'index.html', 'scanner.css', 'app.js', 'media.js', 'demo-qr.js', 'offline.js',
   'manifest.json', 'icon-192.png', 'icon-512.png', 'vendor/jsQR.js',
-  'samples/visita.png', 'samples/reparto.png'
+  'samples/visita.png', 'samples/reparto.png',
+  'samples/asturias-visita.png', 'samples/asturias-reparto.png',
+  'samples/galicia-visita.png', 'samples/galicia-reparto.png',
+  'samples/andalucia-visita.png', 'samples/andalucia-reparto.png'
 ].map(appUrl);
 const assets = new Set(files);
 
