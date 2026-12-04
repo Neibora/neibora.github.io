@@ -399,3 +399,15 @@ body #shell {
  .qr-footer .btn{flex:1;padding:8px}
 }
 .wizard-dock:has(.send-warning){flex-wrap:wrap}.send-warning{flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.9rem}.send-warning .btn{min-height:42px;padding:6px 12px}
+.question .tile[hidden],.option-pages[hidden]{display:none}
+.option-pages{display:flex;align-items:center;justify-content:center;gap:16px;margin:6px 0}
+.option-pages button{border:1px solid var(--line);border-radius:10px;background:white;color:var(--green);min-width:48px;min-height:44px;font:700 24px/1 system-ui}
+.option-pages button:disabled{opacity:.38}
+#cancel-dialog{width:min(22rem,calc(100% - 32px));box-sizing:border-box;padding:20px;border:1px solid var(--line);border-radius:18px;color:var(--ink)}
+#cancel-dialog[open]{display:grid;gap:8px}
+#cancel-dialog::backdrop{background:rgb(9 32 27 / 60%)}
+#cancel-dialog h2{margin:0 0 6px;font-size:21px}
+.screen-pages:not([hidden]){display:flex;flex:none;align-items:center;justify-content:center;gap:12px}
+.screen-pages button{min-height:44px;min-width:48px;border-radius:10px;border:1px solid var(--line);background:white;color:var(--green);font-size:22px}
+.screen-pages button:disabled{opacity:.38}
+@media(max-width:380px){.step-navigation{gap:4px;margin-top:4px}.question .tile strong{line-height:1.15}}
