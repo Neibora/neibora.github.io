@@ -25,25 +25,25 @@ function answerFor(step, data, catalog) {
   return values.map(v=>choices.find(option=>option.value===v)?.label||String(v)).join(', ');
 }
 
-export function answerOverview(steps, draft, cursor, catalog) {
-  const items=[];
-  for(const step of steps){
+export function stepsTrigger(steps,draft,catalog){
+  const answers=steps.map(step=>answerFor(step,draft.data,catalog)).filter(value=>value!==null);
+  return '<button type="button" class="btn steps-trigger" data-act="steps" aria-haspopup="dialog">Pasos <small>'+answers.filter(Boolean).length+' / '+answers.length+' contestadas</small></button>';
+}
+
+export function stepsDialog(steps, draft, cursor, catalog){
+  const dialog=document.createElement('dialog');
+  dialog.className='steps-dialog';
+  dialog.setAttribute('aria-labelledby','steps-title');
+  const rows=steps.filter(step=>!step.summary).map(step=>{
     const value=answerFor(step,draft.data,catalog);
-    if(value===null)continue;
-    const label=step.manage?'Destinos':step.field.getAttribute('etiqueta');
-    const person=step.collection==='personas' ? ' · Persona '+(draft.data.personas.indexOf(step.local)+1) : '';
-    items.push({key:step.key,label:label+person,value,optional:!step.manage && step.field.getAttribute('obligatorio')!=='true'});
-  }
-  const answered=items.filter(item=>item.value);
-  const last=draft.changes.findLast(change=>answered.some(item=>item.key===change.key));
-  const recent=last && answered.find(item=>item.key===last.key);
-  const active=steps[cursor]?.key;
-  const rows=items.map(item=>{
-    const status=item.value?'✓ Contestada':item.optional?'Opcional':'Pendiente';
-    return '<button type="button" class="answer-row" data-answer-key="'+escape(item.key)+'"'+(active===item.key?' aria-current="step"':'')+'><span><b>'+escape(item.label)+'</b>'+(item.value?'<small>'+escape(item.value)+'</small>':'')+'</span><span class="answer-mark">'+status+'</span></button>';
-  }).join('');
-  return '<details class="answers-overview"><summary><span>Respuestas</span><b>'+answered.length+' / '+items.length+' contestadas</b></summary><div class="answer-rows">'+rows+'</div></details>'+
-    (recent && recent.key!==active?'<div class="last-answer"><span aria-hidden="true">✓</span> '+escape(recent.label)+' · <b>'+escape(recent.value)+'</b></div>':'');
+    const manager=step.manage && value===null;
+    const label=step.manage?step.group.getAttribute('nombre'):step.field.getAttribute('etiqueta');
+    const person=step.collection==='personas' && !step.manage?' · Persona '+(draft.data.personas.indexOf(step.local)+1):'';
+    const status=manager?'Revisar':value?'✓ Contestada':step.field?.getAttribute('obligatorio')==='true' || step.manage?'Pendiente':'Opcional';
+    return '<button type="button" class="answer-row" data-answer-key="'+escape(step.key)+'"'+(steps[cursor]===step?' aria-current="step"':'')+'><span><b>'+escape(label+person)+'</b>'+(value?'<small>'+escape(value)+'</small>':'')+'</span><span class="answer-mark">'+status+'</span></button>';
+  });
+  dialog.innerHTML='<header><h2 id="steps-title">Pasos</h2><button type="button" class="btn" data-close-steps>Cerrar</button></header><div class="answer-rows">'+rows.join('')+'</div><footer><button type="button" class="btn" data-answer-key="summary"'+(steps[cursor]?.summary?' aria-current="step"':'')+'>Resumen</button></footer>';
+  return dialog;
 }
 
 export function answerBadge(step,data,catalog){
