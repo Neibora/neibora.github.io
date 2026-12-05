@@ -3,7 +3,7 @@ import * as E from './engine.js';
 import {scenarios} from './examples.js';
 import * as W from './comunicaciones.js';
 import * as Photos from './foto-anuncio.js';
-import {answerOverview,answerBadge} from './respuestas.js';
+import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-pasos-16';
 import * as Vehicle from './vehiculo.js';
 const app=document.querySelector('#app'), storageKey='neibora-accesos-demo-v2';
 let db, flow, draft, cursor=0, view='home', saved, filter='Todos', query='', error='', saveBusy=false, destinationMenu=null;
@@ -39,6 +39,7 @@ function updateSendWarning(){
 function showReply(owner){
  if(view!=='wizard' || owner!==draft)return;
  rememberCase();
+ if(app.querySelector('.steps-dialog[open]'))return;
  if(app.querySelector('[data-act="commit:entrada"]')){cursor=current().length-1;render(false);return;}
  const card=app.querySelector('.communications');
  if(card)card.outerHTML=communicationsPanel(owner.data);
@@ -637,9 +638,7 @@ function finishMenu(cancel=false) {
 function wizard() {
   const list=current();cursor=Math.max(0,Math.min(cursor,list.length-1));const step=list[cursor];
   const pct=Math.round((cursor+1)/list.length*100);
-  const groups=[...new Set(list.filter(s=>s.group).map(s=>s.group))];
-  const navigation='<nav class="step-navigation" aria-label="Navegación del registro"><label>Ir a sección <select data-step-navigation><option value="">Elegir sección</option>'+groups.map(g=>'<option value="'+esc(g.getAttribute('nombre'))+'">'+esc(g.getAttribute('nombre'))+'</option>').join('')+'</select></label>'+(!step.summary?'<button class="btn" data-jump="summary">Resumen</button>':'')+'</nav>';
-  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+(!destinationMenu?answerOverview(list,draft,cursor,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+(!destinationMenu?navigation:'')+'</section>'+(draft.data.operacion==='entrada'?'':communicationsPanel(draft.data))+'</div>';
+  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+(!destinationMenu?stepsTrigger(list,draft,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+'</section>'+(draft.data.operacion==='entrada'?'':communicationsPanel(draft.data))+'</div>';
 }
 function qrRequestStatus(request) {
   if (!request.qrPass || request.simulation===false) return '';
@@ -1114,15 +1113,28 @@ async function handleAction(event) {
     if(el.hasAttribute('data-photo-remove')){await editPhoto(el,null);return;}
     await editPhoto(el,()=>Photos.takePhoto(app.closest('main')||app));return;
   }
-  if(el.hasAttribute('data-answer-key')){
-    const key=el.dataset.answerKey;
+  if(el.dataset.act==='steps'){
+    const key=current()[cursor]?.key;
     capture(current()[cursor]);
-    const target=current().findIndex(step=>step.key===key);
-    if(target>=0){cursor=target;error='';render();app.querySelector('#question-title')?.scrollIntoView({block:'start'});}
+    const list=current();
+    const position=list.findIndex(step=>step.key===key);
+    if(position>=0)cursor=position;
+    const dialog=stepsDialog(list,draft,cursor,catalog);
+    app.append(dialog);
+    dialog.addEventListener('close',()=>{
+      if(!dialog.isConnected)return;
+      dialog.remove();render(false);
+      app.querySelector('[data-act="steps"]')?.focus({preventScroll:true});
+    },{once:true});
+    dialog.showModal();
+    dialog.querySelector('.answer-row[aria-current]')?.scrollIntoView({block:'nearest'});
     return;
   }
-  if(el.hasAttribute('data-jump')){
-    capture(current()[cursor]);cursor=current().findIndex(s=>el.dataset.jump==='summary'?s.summary:s.group?.getAttribute('nombre')===el.dataset.jump);error='';render();return;
+  if(el.hasAttribute('data-close-steps')){el.closest('dialog').close();return;}
+  if(el.hasAttribute('data-answer-key')){
+    const target=current().findIndex(step=>step.key===el.dataset.answerKey);
+    if(target>=0){cursor=target;error='';render();}
+    return;
   }
   if(el.dataset.act==='menu-next'||el.dataset.act==='menu-cancel'){finishMenu(el.dataset.act==='menu-cancel');return;}
   if(destinationMenu && !el.hasAttribute('data-reply')){
@@ -1335,12 +1347,6 @@ app.addEventListener('input',event=>{
   }
 });
 app.addEventListener('change',event=>{
-  if(event.target.matches('[data-step-navigation]') && event.target.value){
-    const section=event.target.value;
-    capture(current()[cursor]);
-    cursor=current().findIndex(step=>step.group?.getAttribute('nombre')===section);
-    error='';render();return;
-  }
   if(event.target.id==='capture-medium'){
     const fields=app.querySelector('[data-plate-fields]');
     fields.hidden=!Vehicle.isMotorized(event.target.value);
