@@ -202,7 +202,10 @@ export function fieldError(step,options=[]) {
   if(f.getAttribute('obligatorio')==='true' && !present(value)) return 'Selecciona o completa esta respuesta.';
   if(!present(value)) return '';
   if(f.getAttribute('tipo')==='conteo_grupo')return groupProblem(step.local, name==='grupo_salen');
-  if(f.getAttribute('tipo')==='captura' && (!value.nombre?.trim() || value.revisado!==true))return 'Revisa el nombre y confirma los datos para el anuncio.';
+  if(f.getAttribute('tipo')==='captura'){
+    if(!value.nombre?.trim())return 'Escribe el nombre antes de continuar.';
+    if(value.revisado!==true)return 'Marca «Revisé los datos para el anuncio» para continuar.';
+  }
   if(f.getAttribute('tipo')==='numero' && (!Number.isFinite(Number(value)) || Number(value)<Number(f.getAttribute('min')||0) || !Number.isInteger(Number(value)))) return 'Escribe un número entero válido.';
   if(options.length && ['catalogo','referencia','checklist'].includes(f.getAttribute('tipo'))) {
     const values=Array.isArray(value)?value:[value];

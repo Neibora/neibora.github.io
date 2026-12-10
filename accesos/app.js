@@ -1,5 +1,5 @@
 import * as M from './model.js';
-import * as E from './engine.js';
+import * as E from './engine.js?v=caseta-revision-34';
 import {scenarios} from './examples.js';
 import * as W from './comunicaciones.js';
 import * as Photos from './foto-anuncio.js';
@@ -365,7 +365,7 @@ function question(step) {
     html+='<label for="capture-medium">Medio de ingreso</label><select id="capture-medium"><option value="">Selecciona cómo ingresa</option>'+choices('medio_ingreso',c.medio_ingreso)+'</select>';
     html+='<div data-plate-fields '+(Vehicle.isMotorized(c.medio_ingreso)?'':'hidden')+'><label for="capture-plate">Placas del vehículo</label><input id="capture-plate" value="'+esc(c.placas)+'" autocomplete="off">';
     if(draft.data.operacion==='entrada')html+='<div data-capture-vehicle>'+captureVehicleEditor(c.medio_ingreso)+'</div>';
-    html+='</div><label class="check"><input type="checkbox" id="capture-reviewed" '+(c.revisado?'checked':'')+'>Revisé los datos para el anuncio.</label><p class="muted mini">Coteja la identificación en caseta. La foto de la identificación se usa solo para la lectura.</p>';
+    html+='</div><p class="muted mini">Coteja la identificación en caseta. La foto de la identificación se usa solo para la lectura.</p>';
   } else if(['opcion','si_no','checklist','catalogo','referencia'].includes(type)) {
     const opts=type==='si_no'?[{value:'Sí',label:'Sí'},{value:'No',label:'No'}]:options;
     if(type==='referencia') html+='<label for="reference-search">Buscar por nombre, placas, tag o destino</label><input class="search" id="reference-search" placeholder="Escribe para filtrar" type="search">';
@@ -1069,6 +1069,11 @@ function render(focus=true) {
         if(commits){commits.classList.add('dock-decisions');nav.prepend(commits);}
       }
       if(next && !destinationMenu && draft.data.operacion==='entrada' && draft.data.solicitudes_whatsapp?.some(r=>!obsolete(r)))nav.insertAdjacentHTML('beforeend',button('Pausar','pause'));
+      if(!destinationMenu && current()[cursor].field?.getAttribute('tipo')==='captura'){
+        nav.prepend(question.querySelector('#error'));
+        const checked=captureDefaults(draft.data).revisado?'checked':'';
+        nav.insertAdjacentHTML('afterbegin','<label class="check dock-review"><input type="checkbox" id="capture-reviewed" '+checked+'>Revisé los datos para el anuncio.</label>');
+      }
       nav.classList.add('wizard-dock');app.append(nav);updateSendWarning();pageOptions();fitWizardContent();
     }
   }

@@ -367,6 +367,11 @@ body #shell {
 #app .wizard-dock{margin:0;flex:none;display:flex;align-items:center;gap:6px;padding:6px 0 max(6px,env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
 .wizard-dock .primary{order:1;flex:1}
 .wizard-dock .btn{padding:8px 12px}
+.wizard-dock:has(.dock-review),.wizard-dock:has(#error:not(:empty)){flex-wrap:wrap}
+.wizard-dock .dock-review,.wizard-dock #error{flex:1 0 100%}
+.wizard-dock .dock-review{align-items:center;margin:0;padding:8px 12px;min-height:44px}
+.wizard-dock #error:empty{display:none}
+.wizard-dock #error .error{margin:0;padding:8px 12px}
 .chosen-homes{margin-block:8px}
 .chosen-homes h3{margin:0 0 4px;font-size:1rem}
 .chosen-home{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;margin-block:4px}
