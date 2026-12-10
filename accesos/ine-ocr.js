@@ -55,9 +55,9 @@ export function nameFromIneText(text) {
   const parts = [];
   for (const [index, raw] of lines.slice(head, head+5).entries()) {
     let line = index === 0 ? raw.replace(/^N[O0]MBRE(?:\(S\)|S)?\s*[:.\-]?\s*/i, '') : raw;
-    line = line.replace(/\s*\bSEXO\b.*$/i, '').trim();
+    if (/^(DOMICILIO|DESTINO|COTO|CALLE|CASA|CLAVE|SECCION|FECHA|CURP|ANO|VIGENCIA|ESTADO|MUNICIPIO|LOCALIDAD|EMISION|REGISTRO|ELECTOR)\b/.test(key(line))) break;
+    line = line.replace(/\s+\b(?:SEXO|DOMICILIO|DESTINO|COTO|CALLE)\b.*$/i,'').trim();
     if (!line) continue;
-    if (/^(DOMICILIO|CLAVE|SECCION|FECHA|CURP|ANO|VIGENCIA|ESTADO|MUNICIPIO|LOCALIDAD|EMISION|REGISTRO|ELECTOR)\b/.test(key(line))) break;
     // Stop at other fields and ambiguous rows instead of guessing personal data.
     if (!/^[\p{L}][\p{L}\p{M} '\u2019-]{0,65}$/u.test(line)) return '';
     parts.push(line.replace(/\s+/g, ' '));

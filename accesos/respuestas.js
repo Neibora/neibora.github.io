@@ -12,6 +12,7 @@ function answerFor(step, data, catalog) {
   }
   const field=step.field;
   if(!field)return null;
+  if(field.getAttribute('tipo')==='foto_entrada')return data.evidencias_bitacora?.some(item=>item.categoria==='foto_anuncio')?'Foto lista':'';
   if(field.getAttribute('name')==='grupo' && data.grupo_edicion)return '';
   const value=step.local[field.getAttribute('name')];
   if(!present(value) || fieldError(step))return '';

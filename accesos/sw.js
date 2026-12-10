@@ -1,19 +1,25 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-pasos-16';
+const cacheName = 'neibora-caseta-static-sesion-33';
 const site = self.location.origin;
 const canonical = new Map([
   ['/accesos/', '/accesos/'],
   ['/accesos/index.html', '/accesos/'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-pasos-16'],
-  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-pasos-16'],
-  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-pasos-16'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-sesion-33'],
+  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-camara-24'],
+  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-foto-21'],
+  ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-sesion-33'],
+  ['/accesos/google-session.js','/accesos/google-session.js?v=caseta-sesion-33'],
+  ['/accesos/ine-ocr.js','/accesos/ine-ocr.js?v=caseta-cotejo-28'],
+  ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-sesion-33'],
+  ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-sesion-33'],
+  ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-sesion-33'],
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);
 for (const file of [
-  '/accesos/engine.js', '/accesos/model.js', '/accesos/examples.js', '/accesos/comunicaciones.js',
-  '/accesos/flujo.xml', '/accesos/qr-reader.js', '/accesos/foto-anuncio.js', '/accesos/qr-import.js', '/scanner/media.js',
-  '/accesos/ine-reader.js','/accesos/ine-ocr.js','/accesos/vehiculo.js','/accesos/placas.js',
+  '/accesos/engine.js', '/accesos/model.js', '/accesos/examples.js',
+  '/accesos/flujo.xml', '/accesos/foto-anuncio.js', '/accesos/qr-import.js', '/scanner/media.js',
+  '/accesos/ine-reader.js','/accesos/texto-visita.js','/accesos/vehiculo.js','/accesos/placas.js',
   '/accesos/pases.html','/accesos/pases-neibora.pdf','/accesos/pases-neibora.zip',
   '/scanner/vendor/jsQR.js', '/scanner/samples/visita.png', '/scanner/samples/reparto.png',
   ...['asturias','galicia','andalucia'].flatMap(coto=>['visita','reparto'].map(role=>'/scanner/samples/'+coto+'-'+role+'.png')),

@@ -3,7 +3,7 @@ import * as E from './engine.js';
 import {scenarios} from './examples.js';
 import * as W from './comunicaciones.js';
 import * as Photos from './foto-anuncio.js';
-import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-pasos-16';
+import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-foto-21';
 import * as Vehicle from './vehiculo.js';
 const app=document.querySelector('#app'), storageKey='neibora-accesos-demo-v2';
 let db, flow, draft, cursor=0, view='home', saved, filter='Todos', query='', error='', saveBusy=false, destinationMenu=null;
@@ -159,22 +159,7 @@ function entryStatus(record){
 async function photoBase64(ref){
  let blob=await Photos.photoBlob(ref.id);
  if(!blob)throw Error('No se encontró la foto del anuncio en este dispositivo.');
- if(blob.size>1125000){
-  const image=await createImageBitmap(blob);
-  try{
-   const scale=Math.min(1,900/Math.max(image.width,image.height));
-   const canvas=document.createElement('canvas');
-   canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);
-   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-   blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.72));
-  }finally{image.close();}
-  if(!blob || blob.size>1125000)throw Error('Elige una foto más pequeña para el anuncio.');
- }
- return new Promise((resolve,reject)=>{
-  const reader=new FileReader();
-  reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('No se pudo leer la foto.'));
-  reader.readAsDataURL(blob);
- });
+ return Photos.photoBase64(blob);
 }
 async function notifyEntry(record,poll=false){
  const key='entry:'+record.id;
@@ -223,6 +208,7 @@ const current=()=>E.steps(flow,draft.data,db).filter(s=>
 const homeOptions=()=>[...flow.querySelector('Campo[name="operacion"]').children].filter(n=>n.nodeName==='Opcion');
 function persist(){localStorage.setItem(storageKey,JSON.stringify(db));}
 function start(operation,data) {
+  dismissPlateReview();
   activeCallId = null;
   draft={id:M.uid(),data:data?M.clone(data):{operacion:operation},changes:[],created:M.now()};
   draft.data.operacion=operation;W.retireSimulatedRequests(draft.data,W.policyFromFlow(flow));cursor=0;view='wizard';saved=null;error='';destinationMenu=null;render();
@@ -283,7 +269,7 @@ function liveSummary(d,compact=false) {
   if(!compact) {
     for(const a of d.autorizaciones||[]) html+='<div class="card"><b>'+esc(a.respaldo||'Respaldo incompleto')+'</b>'+(a.autoriza_nombre?' · '+esc(a.autoriza_nombre):'')+'<p>'+esc(a.resultado||'Pendiente')+' · '+esc(a.canal)+' · '+esc(a.verificado==='Sí'?'Verificado':'Sin verificar')+'</p><p>'+esc((a.alcance||[]).map(id=>M.destLabel((d.destinos||[]).find(x=>x.id===id)||{})).join('; '))+'</p><p>'+esc([a.folio,a.documento?.name,a.relacion_residente,a.relacion_titular,a.coto_admin].filter(Boolean).join(' · '))+'</p>'+(a.hora?'<small>'+timestamp(a.hora)+'</small>':'')+'</div>';
     for(const f of d.documentos||[]) html+='<div class="card"><b>Formato de muebles</b> · '+esc(f.folio||f.documento?.name||'Faltante')+'<p>'+esc(f.autoriza_nombre)+' · '+esc(f.descripcion)+'</p><p>'+esc((f.alcance||[]).map(id=>M.destLabel((d.destinos||[]).find(x=>x.id===id)||{})).join('; '))+'</p><span class="badge">'+(f.verificado==='Sí'?'Verificado':'Pendiente de verificar')+'</span></div>';
-    if(d.operacion==='objetos') html+='<div class="card"><b>'+esc(d.movimiento_objeto)+'</b><p>'+esc([d.tipo_objeto,d.descripcion_objeto,'Cantidad: '+(d.cantidad_objeto||'—'),d.referencia_objeto].filter(Boolean).join(' · '))+'</p><p>Entrega: '+esc(d.entrega_nombre)+'<br>Recibe: '+esc(d.recibe_nombre)+'</p><p>'+esc(d.receptor_verificado==='Sí'?'Receptor verificado':d.movimiento_objeto==='Recibir en caseta'?'Recepción del vigilante; todavía no entregado al destinatario':'Receptor pendiente de verificar')+'</p></div>';
+    if(d.operacion==='objetos') html+=objectPhotoMarkup(d.foto_objeto)+'<div class="card"><b>'+esc(d.movimiento_objeto)+'</b><p>'+esc([d.tipo_objeto,d.descripcion_objeto,'Cantidad: '+(d.cantidad_objeto||'—'),d.referencia_objeto,d.referencia_entrega,d.lugar_hallazgo,d.titular_objeto].filter(Boolean).join(' · '))+'</p><p>Entrega: '+esc(d.entrega_nombre)+'<br>Recibe: '+esc(d.recibe_nombre)+'</p><p>'+esc(d.receptor_verificado==='Sí'?'Receptor verificado':M.receivesObject(d)?'Recepción del vigilante; todavía no entregado al destinatario':'Receptor pendiente de verificar')+'</p></div>';
     if(d.personas_salen?.length) html+='<p><b>Personas que salen:</b> '+esc((d.personas||[]).filter(p=>d.personas_salen.includes(p.id)).map(p=>p.nombre).join(', '))+'</p>';
     if(d.vehiculo_sale) html+='<p><b>Sale el vehículo:</b> '+esc(d.vehiculo_sale)+'</p>';
     if(d.devolvio_tag) html+='<p><b>Devuelve tag:</b> '+esc(d.devolvio_tag)+' · '+esc(d.incidencia_tag)+'</p>';
@@ -366,18 +352,20 @@ function captureDefaults(data) {
 function question(step) {
   const f=step.field,name=f.getAttribute('name'),type=f.getAttribute('tipo'),value=step.local[name],options=catalog(step);
   let html='<h2 id="question-title" tabindex="-1" data-question="'+name+'">'+esc(title(step))+'</h2>'+answerBadge(step,draft.data,catalog)+notices(step);
-  if(type==='conteo_grupo') html += groupCounters(step, name);
+  if(type==='foto_objeto') html += objectPhotoEditor(draft.data);
+  else if(type==='foto_entrada') html += entryPhotoStep(draft.data);
+  else if(type==='conteo_grupo') html += groupCounters(step, name);
   else if(type==='captura') {
     const c=captureDefaults(draft.data);
     const choices = (field, selected) => [...flow.querySelectorAll('Campo[name="'+field+'"] > Opcion')]
       .map(o=>'<option '+(o.textContent===selected?'selected':'')+'>'+esc(o.textContent)+'</option>').join('');
-    if(draft.data.operacion==='entrada')html+='<div class="capture-methods">'+button('Escanear pase QR','qr-open',true)+button('Leer nombre de la INE','ine-read')+'</div>';
+    if(draft.data.operacion==='entrada')html+='<div class="capture-methods">'+button('Leer identificación','ine-read')+'</div>';
     html+='<label for="capture-name">Nombre (puede ser parcial)</label><input id="capture-name" value="'+esc(c.nombre)+'" maxlength="120" autocomplete="off">';
     html+='<label for="capture-id">Identificación presentada</label><select id="capture-id"><option value="">Selecciona la identificación</option>'+choices('identificacion',c.identificacion)+'</select>';
     html+='<label for="capture-medium">Medio de ingreso</label><select id="capture-medium"><option value="">Selecciona cómo ingresa</option>'+choices('medio_ingreso',c.medio_ingreso)+'</select>';
     html+='<div data-plate-fields '+(Vehicle.isMotorized(c.medio_ingreso)?'':'hidden')+'><label for="capture-plate">Placas del vehículo</label><input id="capture-plate" value="'+esc(c.placas)+'" autocomplete="off">';
     if(draft.data.operacion==='entrada')html+='<div data-capture-vehicle>'+captureVehicleEditor(c.medio_ingreso)+'</div>';
-    html+='</div><label class="check"><input type="checkbox" id="capture-reviewed" '+(c.revisado?'checked':'')+'>Revisé los datos para el anuncio.</label><p class="muted mini">Coteja la identificación en caseta. La foto de la INE se descarta tras la lectura.</p><button type="button" class="link" data-act="demo-read">Rellenar con datos ficticios</button>';
+    html+='</div><label class="check"><input type="checkbox" id="capture-reviewed" '+(c.revisado?'checked':'')+'>Revisé los datos para el anuncio.</label><p class="muted mini">Coteja la identificación en caseta. La foto de la identificación se usa solo para la lectura.</p>';
   } else if(['opcion','si_no','checklist','catalogo','referencia'].includes(type)) {
     const opts=type==='si_no'?[{value:'Sí',label:'Sí'},{value:'No',label:'No'}]:options;
     if(type==='referencia') html+='<label for="reference-search">Buscar por nombre, placas, tag o destino</label><input class="search" id="reference-search" placeholder="Escribe para filtrar" type="search">';
@@ -415,30 +403,117 @@ function summary() {
   return html;
 }
 function savedPosts(record){return record?.publicaciones || (record?.publicacion?[record.publicacion]:[]);}
+function entryPhotoControls(photo){
+  return '<div class="photo-actions"><label class="btn photo-file">Elegir foto<input type="file" data-photo-input accept="image/*"></label>'+
+    (photo?'<button type="button" class="btn" data-photo-remove>Quitar foto</button>':'')+
+    '<button type="button" class="btn primary" data-photo-camera>Tomar foto para el anuncio</button></div><p class="mini" role="status" data-photo-status></p>';
+}
+function entryPhotoImage(photo){
+  return photo?'<img class="announcement-photo" data-announcement-photo="'+esc(photo.id)+'" alt="Foto del anuncio de entrada">':'';
+}
+function entryPhotoStep(data){
+  const photo=Photos.photoOf(data);
+  const partial=W.policyFromFlow(flow).perfiles?.[data.tipo_persona]==='parcial';
+  const hint=partial?'Fotografía el paquete o la mercancía. Deja fuera la identificación y las placas.'
+    :'Fotografía la llegada o el vehículo. Deja fuera la identificación.';
+  return '<section data-entry-photo-step><p class="mini">'+hint+'</p>'+
+    entryPhotoImage(photo)+entryPhotoControls(photo)+'</section>';
+}
 function publicationPanel(posts,title){
   const post=posts[0];if(!post)return '';
   const photo=post.media.find(item=>item.categoria==='foto_anuncio');
   const canEdit=post.requiresPhoto && (view==='wizard' || (view==='saved' && !photo));
-  const picture=photo ? '<img class="announcement-photo" data-announcement-photo="'+esc(photo.id)+'" alt="Foto del anuncio de entrada">' : '';
-  const controls=canEdit ? '<div class="photo-actions"><label class="btn photo-file">Elegir foto<input type="file" data-photo-input accept="image/*"></label>'+
-    (photo?'<button type="button" class="btn" data-photo-remove>Quitar foto</button>':'')+
-    '<button type="button" class="btn primary" data-photo-camera>Tomar foto para el anuncio</button></div><p class="mini" role="status" data-photo-status></p>' : '';
+  const picture=entryPhotoImage(photo);
+  const controls=canEdit?entryPhotoControls(photo):'';
   const hint=canEdit ? '<p class="mini">'+(post.profile==='parcial'?'Fotografía el paquete o la mercancía. Deja fuera la identificación y las placas.':'Fotografía la llegada o el vehículo. Deja fuera la identificación.')+'</p>' : '';
   const state=post.requiresPhoto && !photo ? '<p class="mini"><b>Foto pendiente para el anuncio</b></p>' : '';
   const messages=posts.map(item=>'<section><p class="muted mini"><b>'+esc(item.recipientLabel||'Grupo de bitácora')+'</b></p><pre class="whatsapp-preview">'+esc(item.text)+'</pre></section>').join('');
   return '<section class="post-preview"><h3>'+esc(title)+'</h3>'+picture+state+messages+hint+controls+'</section>';
 }
+let objectPhotoRead;
+function objectPhotoMarkup(photo) {
+  return photo?.id?'<img class="vehicle-front-photo" data-object-photo="'+esc(photo.id)+'" alt="Foto del objeto">':'';
+}
+function objectPhotoEditor(data) {
+  return objectPhotoMarkup(data.foto_objeto || data.objeto_recuperado?.foto_objeto)+
+    '<label for="object-photo-kind">¿Qué aparece en la foto?</label>'+
+    '<select id="object-photo-kind"><option value="evidence">Objeto</option><option value="text">Etiqueta o referencia</option><option value="plate">Placa</option><option value="ine">INE · solo leer nombre</option></select>'+
+    '<div class="photo-actions"><label class="btn photo-file">Elegir foto<input type="file" data-object-photo-file accept="image/*"></label>'+button('Tomar foto','object-photo-camera')+'</div>'+
+    '<p role="status" id="object-photo-status"></p><div id="object-photo-review" hidden>'+
+    '<label for="object-photo-value">Dato sugerido</label><input id="object-photo-value" maxlength="120">'+button('Usar dato','object-photo-apply')+'</div>';
+}
+async function captureObjectPhoto(load) {
+  const owner=draft;
+  const kind=app.querySelector('#object-photo-kind').value;
+  const status=app.querySelector('#object-photo-status');
+  const review=app.querySelector('#object-photo-review');
+  objectPhotoRead?.controller.abort();
+  const state={controller:new AbortController(),kind,owner};
+  objectPhotoRead=state;
+  const {signal}=state.controller;
+  const active=()=>draft===owner && view==='wizard' && !signal.aborted && status.isConnected;
+  review.hidden=true;
+  try {
+    const image=await load();
+    if(!image || !active())return;
+    if(kind!=='ine'){
+      const photo=await Photos.preparePhoto(image,'foto_objeto');
+      if(!active())return;
+      recordChange('foto_objeto',photo.id,owner.data.foto_objeto?.id);
+      owner.data.foto_objeto=photo;
+      app.querySelector('img[data-object-photo]')?.remove();
+      app.querySelector('#object-photo-kind').previousElementSibling.insertAdjacentHTML('beforebegin',objectPhotoMarkup(photo));
+      Photos.showPhotos(app);
+    }
+    if(kind==='evidence'){status.textContent='Foto lista para guardar.';return;}
+    status.textContent='Leyendo la foto…';
+    let value;
+    if(kind==='plate'){
+      const {readVehiclePlate}=await import('./lectura-vehiculo.js');
+      value=await readVehiclePlate(await Photos.photoBlob(owner.data.foto_objeto.id),{signal});
+    }else{
+      const {readIneName,recognizeLocally}=await import('./ine-ocr.js');
+      value=kind==='ine'?await readIneName(image,{signal}):await recognizeLocally(image,{
+        signal,label:'la referencia',
+        extract:({text,confidence})=>confidence>=65?text.trim().replace(/\s+/g,' ').slice(0,120):''
+      });
+    }
+    if(!active())return;
+    review.hidden=!value;
+    if(value)review.querySelector('input').value=value;
+    status.textContent=value?'Revisa el dato antes de usarlo.':'La lectura no fue clara. Puedes capturar el dato a mano.';
+  }catch(error){if(active())status.textContent=error.message+' Puedes capturar el dato a mano.';}
+}
+function useObjectPhotoValue() {
+  const state=objectPhotoRead;
+  const review=app.querySelector('#object-photo-review');
+  if(state?.owner!==draft || !review || review.hidden)return;
+  const value=review.querySelector('input').value.trim();
+  if(!value)return;
+  const data=draft.data;
+  const key=state.kind==='ine'?(data.movimiento_objeto==='Registrar objeto encontrado'?'titular_objeto':M.receivesObject(data)?'entrega_nombre':'recibe_nombre')
+    :M.receivesObject(data)?'referencia_objeto':'referencia_entrega';
+  recordChange(key,value,data[key]);
+  data[key]=value;
+  review.hidden=true;
+  app.querySelector('#object-photo-status').textContent='Dato incorporado al registro.';
+}
 function openDestinations() {
   const original=M.clone(draft.data.destinos||[]);
-  destinationMenu={original,rows:[...original],stack:[{level:'coto',before:original}]};error='';render();
+  const level=draft.data.operacion==='entrada'?'cantidad':'coto';
+  destinationMenu={original,rows:[...original],stack:[{level,before:original}]};error='';render();
 }
 function menuDown(level,values={}) {
   const parent=destinationMenu.stack.at(-1);
-  destinationMenu.stack.push({...parent,...values,level,before:M.clone(destinationMenu.rows)});render();
+  destinationMenu.stack.push({...parent,...values,level,before:M.clone(destinationMenu.rows)});
+  error='';render();
 }
 function toggleDestination(candidate) {
   const key=M.destinationKey(candidate),i=destinationMenu.rows.findIndex(x=>M.destinationKey(x)===key);
-  if(i>=0)destinationMenu.rows.splice(i,1);
+  error='';
+  if(destinationMenu.quantity==='uno'){
+    destinationMenu.rows=[destinationMenu.rows[i] || destinationMenu.original.find(row=>M.destinationKey(row)===key) || {...candidate,id:M.uid()}];
+  }else if(i>=0)destinationMenu.rows.splice(i,1);
   else if(destinationMenu.rows.length<Number(flow.querySelector('Grupo[name="destinos"]').getAttribute('maximo')))destinationMenu.rows.push(destinationMenu.original.find(row=>M.destinationKey(row)===key) || {...candidate,id:M.uid()});
   else error='Puedes seleccionar hasta 20 destinos.';
   render();
@@ -457,13 +532,6 @@ function replaceDestinations(rows) {
   W.syncRequests(d);
   for(const r of d.solicitudes_whatsapp||[])if(obsolete(r))void cancelServerRequest(r);
 }
-function syncPickerHomes() {
-  if(draft.data.operacion!=='entrada')return;
-  // Keep previously committed destinations while their removal can still be undone.
-  const {original,rows}=destinationMenu;
-  const added=rows.filter(row=>row.tipo_destino==='Domicilio' && !original.some(old=>old.id===row.id));
-  replaceDestinations([...original,...added]);
-}
 function destinationPicker() {
   const state=destinationMenu.stack.at(-1),rows=destinationMenu.rows,g=flow.querySelector('Grupo[name="destinos"]'),field=name=>g.querySelector('Campo[name="'+name+'"]');
   const tiles=(values,attr)=>'<div class="tiles">'+values.map(({value,label,candidate})=>{
@@ -472,7 +540,12 @@ function destinationPicker() {
     const status=request?.status==='Esperando respuesta simulada'?'Solicitud simulada':request?.status;
     return '<button class="tile" data-menu-'+attr+'="'+esc(value)+'" aria-pressed="'+!!selected+'"><strong>'+esc(label)+'</strong>'+(selected?'<small>✓ '+esc(status||'Seleccionado')+'</small>':'')+'</button>';
   }).join('')+'</div>';
-  let html='<h2 id="question-title" tabindex="-1">'+esc({coto:'¿Qué coto?',lugar:draft.data.operacion==='salida'?'¿De dónde sale?':draft.data.operacion==='objetos'?'¿A qué destino corresponde?':'¿Qué lugar?',calle:'¿Qué calle?',numero:'Selecciona números o toda la calle',detalle:'Detalle de ubicación'}[state.level])+'</h2><p>'+esc([state.coto,state.lugar,state.calle].filter(Boolean).join(' › '))+'</p>';
+  const {quantity}=destinationMenu;
+  const titles={cantidad:'¿A cuántos domicilios viene?',coto:'¿Qué coto?',lugar:draft.data.operacion==='salida'?'¿De dónde sale?':draft.data.operacion==='objetos'?'¿A qué destino corresponde?':'¿Qué lugar?',calle:'¿Qué calle?',numero:quantity==='uno'?'Selecciona un número':'Selecciona uno o varios números',detalle:'Detalle de ubicación'};
+  let html='<h2 id="question-title" tabindex="-1">'+esc(titles[state.level])+'</h2><p>'+esc([state.coto,state.lugar,state.calle].filter(Boolean).join(' › '))+'</p>';
+  html+='<section class="chosen-homes" aria-label="Destinos seleccionados"><h3>Destinos · '+rows.length+'</h3>'+
+    rows.map(row=>'<div class="card chosen-home"><span>'+esc(M.destLabel(row))+'</span><button type="button" class="btn" data-menu-remove="'+esc(row.id)+'" aria-label="Quitar '+esc(M.destLabel(row))+'">Quitar</button></div>').join('')+'</section>';
+  if(state.level==='cantidad')html+=tiles([{value:'uno',label:'Un domicilio'},{value:'varios',label:'Varios domicilios'}],'cantidad');
   if(state.level==='coto')html+=tiles([...field('coto').children].map(n=>({value:n.textContent,label:n.textContent})),'coto');
   if(state.level==='lugar')html+=tiles([...field('tipo_destino').children].filter(n=>n.nodeName==='Opcion'&&n.textContent!=='Toda la calle').map(n=>({value:n.textContent,label:n.textContent})),'lugar');
   if(state.level==='calle')html+=tiles(M.streets[state.coto].map(c=>({value:c,label:c})),'calle');
@@ -482,7 +555,9 @@ function destinationPicker() {
     html+=''+tiles(numbers,'numero')+'';
   }
   if(state.level==='detalle')html+='<label for="menu-detail">Detalle opcional</label><input id="menu-detail" autocomplete="off">';
-  html+='<div role="alert">'+esc(error)+'</div><div class="actions">'+button('Continuar','menu-next',true)+button('Cancelar','menu-cancel')+'</div><details class="chosen-homes" '+(!rows.length?'hidden':'')+'><summary>Destinos · '+rows.length+'</summary>'+rows.map(x=>'<div class="card">'+esc(M.destLabel(x))+'</div>').join('')+'</details>';
+  const canContinue=draft.data.operacion!=='entrada' || ['numero','detalle'].includes(state.level) || (state.level==='coto' && quantity==='varios' && rows.length);
+  const label=state.level==='coto' && quantity==='varios'?'Terminar destinos':'Continuar';
+  html+='<div role="alert">'+esc(error)+'</div><div class="actions">'+(canContinue?button(label,'menu-next',true):'')+button('Cancelar','menu-cancel')+'</div>';
   return html;
 }
 function requestsWhenReady() {
@@ -541,24 +616,40 @@ function captureValues(data) {
     medio_ingreso:medium, placas:Vehicle.isMotorized(medium) ? app.querySelector('#capture-plate').value.trim() : '',
     revisado:app.querySelector('#capture-reviewed').checked, fuente:name.dataset.source || saved.fuente || 'manual'};
 }
-async function applyCameraCapture(owner, result, previous) {
-  const {name, vehicle} = result;
-  if (!name && !vehicle) return;
-  const photo = vehicle && await Photos.preparePhoto(vehicle.blob, 'frente_vehiculo');
+async function applyCameraCapture(owner, result, previous, activeStep, fromHome) {
+  const {name, vehicle, identityCaptured,address}=result;
+  if(!identityCaptured && !vehicle && !address)return;
+  const photo=vehicle?.blob && await Photos.preparePhoto(vehicle.blob,'frente_vehiculo');
   if (view !== 'wizard' || draft !== owner) return;
   const data = owner.data;
   const captureStep = {key:'captura_inicial', field:flow.querySelector('Campo[name="captura_inicial"]'), local:data};
   const next = {...previous};
-  if (name) {
-    next.nombre = name;
-    if (result.inePhotographed) next.identificacion = 'INE';
-    if (result.nameFromOcr) next.fuente = 'ocr_ine_local';
-    else if (name !== previous.nombre) next.fuente = 'manual';
+  if(identityCaptured){
+    next.nombre=name || previous.nombre;
+    next.identificacion=result.identification || previous.identificacion;
+    next.fuente=result.identitySource;
+    next.revisado=false;
   }
   if (vehicle) Object.assign(next,{medio_ingreso:vehicle.medium,placas:vehicle.plate});
-  next.revisado = Boolean((name || previous.revisado) && next.nombre);
-  answer(captureStep, next);
-  requestsWhenReady();
+  if(identityCaptured || vehicle)answer(captureStep,next);
+  if(address){
+    const rows=destinationMenu?.rows || data.destinos || [];
+    const existing=rows.find(row=>M.destinationKey(row)===M.destinationKey(address));
+    const maximum=Number(flow.querySelector('Grupo[name="destinos"]').getAttribute('maximo'));
+    if(destinationMenu){
+      const candidate=existing || {...address,id:M.uid()};
+      if(destinationMenu.quantity==='uno'){
+        destinationMenu.rows=[candidate];
+        destinationMenu.readDestination=candidate.id;
+      }else if(!existing && rows.length<maximum)destinationMenu.rows=[...rows,candidate];
+    }else if(!existing && rows.length<maximum){
+      const candidate={...address,id:M.uid()};
+      replaceDestinations([...rows,candidate]);
+      data.destinos_confirmados=true;
+      recordChange('destinos',M.clone(data.destinos),M.clone(rows));
+    }
+  }
+  if(!destinationMenu)requestsWhenReady();
   if (photo) {
     const card = Vehicle.vehicleCard(data);
     recordChange('ficha_vehiculo.foto', photo.id, card.foto?.id || null);
@@ -567,19 +658,22 @@ async function applyCameraCapture(owner, result, previous) {
   }
   const list=current();
   const nextStep=list.findIndex(s=>s.field && E.fieldError(s,catalog(s)) || s.manage && s.collection==='destinos' && !data.destinos?.length);
-  cursor=nextStep>=0?nextStep:list.length-1;
+  const same=list.findIndex(step=>step.key===activeStep);
+  cursor=!fromHome && same>=0?same:nextStep>=0?nextStep:list.length-1;
   error = '';
   render();
 }
-async function scanEntryPass(autoStart = false) {
+async function scanEntryPass(autoStart = false, fromHome = false, scope='registro') {
   if (openingReader || view !== 'wizard' || draft?.data.operacion !== 'entrada') return;
   openingReader = true;
   const editing = draft;
   const activeStep = current()[cursor].key;
   try {
-    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js'), import('./qr-import.js')]);
+    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js?v=caseta-sesion-33'), import('./qr-import.js')]);
     if (view !== 'wizard' || editing !== draft || current()[cursor].key !== activeStep) return;
     const captured = captureValues(editing.data);
+    if(!destinationMenu)capture(current()[cursor]);
+    const baseData=destinationMenu?{...editing.data,destinos:M.clone(destinationMenu.rows),destinos_confirmados:false}:editing.data;
     const previousName = captured.nombre;
     const previousPlate = captured.placas;
     function describe(data) {
@@ -592,23 +686,26 @@ async function scanEntryPass(autoStart = false) {
       return {data,changes};
     }
     const accepted = await openPassReader(app.closest('main') || app, {
-      autoStart, initialCapture:{name:previousName, plate:previousPlate, medium:captured.medio_ingreso},
-      begin:pass => openPassDraft(flow, editing.data, db, pass, editing.id),
+      autoStart,scope,initialCapture:{name:previousName, plate:previousPlate, medium:captured.medio_ingreso,identificacion:captured.identificacion},
+      begin:pass => openPassDraft(flow, baseData, db, pass, editing.id),
       describe
     });
     if (!accepted || view !== 'wizard' || draft !== editing) return;
     if (accepted.action === 'capture') {
-      await applyCameraCapture(editing,accepted,captured);
+      await applyCameraCapture(editing,accepted,captured,activeStep,fromHome);
       return;
     }
     recordChange('pase_qr', accepted.pase_qr, draft.data.pase_qr || null);
+    destinationMenu=null;
     draft.data = accepted;
     sendReadyRequests(editing);
     const list = current();
     const missing = list.findIndex(step =>
       (step.manage && step.collection === 'destinos' && draft.data.destinos_confirmados === false) ||
       (step.field && E.fieldError(step, catalog(step))));
-    cursor = missing >= 0 ? nextQuestionIndex(list, missing) : list.length - 1;
+    const photoStep=list.findIndex(step=>step.key==='foto_entrada');
+    cursor=accepted.destinos_confirmados && !Photos.photoOf(accepted) && photoStep>=0
+      ? photoStep : missing>=0 ? nextQuestionIndex(list,missing) : list.length-1;
     error = '';
     render();
   } catch (err) {
@@ -617,6 +714,31 @@ async function scanEntryPass(autoStart = false) {
   } finally { openingReader = false; }
 }
 function finishMenu(cancel=false) {
+  if(!cancel && draft.data.operacion==='entrada'){
+    const {stack,quantity,original}=destinationMenu;
+    const state=stack.at(-1);
+    let rows=destinationMenu.rows;
+    if(state.level==='detalle'){
+      const candidate={coto:state.coto,tipo_destino:state.lugar,detalle_destino:document.querySelector('#menu-detail')?.value.trim()||''};
+      const existing=rows.find(row=>M.destinationKey(row)===M.destinationKey(candidate));
+      if(quantity==='uno')rows=[existing || {...candidate,id:M.uid()}];
+      else if(!existing && rows.length<Number(flow.querySelector('Grupo[name="destinos"]').getAttribute('maximo')))rows=[...rows,{...candidate,id:M.uid()}];
+    }
+    const missingNumber=state.level==='numero' && !rows.some(row=>
+      row.id===destinationMenu.readDestination || (row.coto===state.coto && row.calle===state.calle));
+    if(!rows.length || missingNumber){error='Selecciona un destino.';render();return;}
+    if(quantity==='varios' && state.level!=='coto'){
+      destinationMenu.rows=rows;
+      stack.length=2;
+      error='';render();return;
+    }
+    destinationMenu=null;
+    replaceDestinations(rows);
+    draft.data.destinos_confirmados=true;
+    recordChange('destinos',M.clone(rows),original);
+    advance();
+    return;
+  }
   const state=destinationMenu.stack.pop();
   if(cancel)destinationMenu.rows=M.clone(state.before);
   else if(state.level==='detalle'){
@@ -627,18 +749,26 @@ function finishMenu(cancel=false) {
     if(!cancel){
       const rows=destinationMenu.rows;
       replaceDestinations(rows);draft.data.destinos_confirmados=true;recordChange('destinos',M.clone(rows),destinationMenu.original);
-    }else syncPickerHomes();
+    }
     destinationMenu=null;
-  }else if(cancel || state.level==='numero'){
-    syncPickerHomes();
   }
   if(!cancel)requestsWhenReady();
   error='';render();
 }
+function visitContext(data){
+  if(data.operacion!=='entrada')return '';
+  const name=data.personas?.[0]?.nombre || 'Visita por identificar';
+  const details=[data.tipo_persona,data.personas?.[0]?.empresa,data.asunto,data.personas?.[0]?.identificacion,
+    M.groupLabel(data.grupo),data.medio_ingreso,data.placas].filter(Boolean).join(' · ');
+  const destinations=(destinationMenu?.rows || data.destinos || []).map(M.destLabel).join(' · ');
+  return '<section class="visit-context" aria-label="Datos de la visita"><div class="visit-context-data">'+
+    '<strong data-visit-name>'+esc(name)+'</strong>'+(details?'<span>'+esc(details)+'</span>':'')+
+    (destinations?'<span>'+esc(destinations)+'</span>':'')+'</div>'+button('Cámara','qr-open',true)+'</section>';
+}
 function wizard() {
   const list=current();cursor=Math.max(0,Math.min(cursor,list.length-1));const step=list[cursor];
   const pct=Math.round((cursor+1)/list.length*100);
-  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+(!destinationMenu?stepsTrigger(list,draft,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+'</section>'+(draft.data.operacion==='entrada'?'':communicationsPanel(draft.data))+'</div>';
+  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+visitContext(draft.data)+(!destinationMenu?stepsTrigger(list,draft,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+'</section>'+(draft.data.operacion==='entrada'?'':communicationsPanel(draft.data))+'</div>';
 }
 function qrRequestStatus(request) {
   if (!request.qrPass || request.simulation===false) return '';
@@ -737,15 +867,47 @@ function entryTitle(record) {
   if (record.grupoDentro?.mascotas) return 'Mascotas dentro';
   return 'Vehículo dentro';
 }
-function listPage() {
+function listRecords() {
   const records=[
     ...db.entries.map(e=>({id:e.id,category:M.stillInside(e)?'Personas dentro':'Historial',title:entryTitle(e),searchNames:e.data.personas.map(p=>p.nombre).join(' '),details:[...(e.vehicleInside ? [e.data.placas,e.data.ficha_vehiculo?.color,e.data.ficha_vehiculo?.fascia,e.data.descripcion_vehiculo] : []),e.data.destinos?.map(M.destLabel).join('; '),db.tags.find(t=>t.entryId===e.id&&t.status!=='Devuelto')?.number].filter(Boolean).join(' · '),status:e.status,kind:'entry',source:e})),
     ...db.drafts.map(e=>({id:e.id,category:e.status==='Borrador'?'Borradores':['Denegado','Entrada registrada'].includes(e.status)?'Historial':'Accesos pendientes',title:e.data.personas?.map(p=>p.nombre).join(', ')||e.data.contacto_referencia||'Caso '+e.data.operacion,details:[e.data.placas,e.data.destinos?.map(M.destLabel).join('; ')].filter(Boolean).join(' · '),status:e.status,kind:e.linkedEntryId?'closed':'draft',source:e})),
-    ...db.objects.map(e=>({id:e.id,category:e.status==='En resguardo'?'Objetos en resguardo':'Historial',title:e.data.tipo_objeto+' · '+e.data.descripcion_objeto,details:[e.data.referencia_objeto,e.data.destinos?.map(M.destLabel).join('; ')].join(' · '),status:e.status,kind:'object',source:e})),
+    ...db.objects.map(e=>({id:e.id,category:e.status==='En resguardo'?'Objetos en resguardo':'Historial',title:e.data.tipo_objeto+' · '+e.data.descripcion_objeto,details:[e.data.referencia_objeto,e.data.lugar_hallazgo,e.data.titular_objeto,e.referencia_entrega,e.data.destinos?.map(M.destLabel).join('; ')].filter(Boolean).join(' · '),status:e.status,kind:'object',source:e})),
     ...db.tags.filter(t=>t.status!=='Devuelto').map(t=>({id:t.id,category:'Tags por recuperar',title:'Tag '+t.number,details:(db.entries.find(e=>e.id===t.entryId)?.data.personas||[]).map(p=>p.nombre).join(', '),status:t.status,kind:'tag',source:t})),
     ...db.events.filter(e=>e.action==='emergencia').map(e=>({id:e.id,category:'Atenciones',title:e.data.servicio,details:e.data.destinos?.map(M.destLabel).join('; ')||e.data.ubicacion_aproximada,status:e.status,kind:'emergency',source:e}))
   ].filter(x=>(filter==='Todos'||x.category===filter)&&searchable([x.title,x.details,x.searchNames].filter(Boolean).join(' ')).includes(searchable(query)));
-  return '<div class="hero"><span class="eyebrow">Bitácora ficticia</span><h1>Personas dentro / pendientes</h1></div><label for="list-search">Buscar por nombre, placas, color, señas, tag o destino</label><input id="list-search" type="search" value="'+esc(query)+'" placeholder="Por ejemplo: DEMO-001 o Asturias">'+button('Ver registros pendientes','queue')+'<div class="filters">'+['Todos','Accesos pendientes','Personas dentro','Objetos en resguardo','Tags por recuperar','Borradores','Atenciones','Historial'].map(f=>button(f,'filter:'+f,filter===f)).join('')+'</div><div id="records">'+records.map(x=>'<article class="card"><span class="eyebrow">'+esc(x.category)+'</span><h3>'+esc(x.title)+'</h3><p>'+esc(x.details)+'</p><span class="badge">'+esc(x.status)+'</span>'+insideGroupCard(x)+(x.kind==='entry'?Vehicle.comparison(x.source,esc):'')+'<div class="actions">'+(x.kind==='entry'&&x.category==='Personas dentro'?'<button class="btn" data-exit="'+esc(x.id)+'">Registrar salida</button>':'')+postLink(x)+(x.kind==='draft'?'<button class="btn" data-resume="'+esc(x.id)+'">Revisar / continuar</button>':'')+(x.kind==='object'&&x.status==='En resguardo'?'<button class="btn" data-deliver="'+esc(x.id)+'">Entregar objeto</button>':'')+(x.kind==='tag'?'<button class="btn" data-return="'+esc(x.id)+'">Registrar recuperación</button>':'')+(x.kind==='emergency'?'<button class="btn" data-attention="'+esc(x.id)+'">Completar atención</button>':'')+'</div></article>').join('')+(!records.length?'<p class="empty">Sin registros para esta búsqueda.</p>':'')+'</div><div class="actions">'+button('Volver al inicio','home')+'</div>';
+  return records.length?records.map(recordCard).join(''):'<p class="empty">Sin registros para esta búsqueda.</p>';
+}
+function recordCard(record){
+  const {id,kind,category,status,source}=record;
+  const actions=[];
+  const primary=(attr,label)=>'<button type="button" class="btn primary" '+attr+'="'+esc(id)+'">'+label+'</button>';
+  if(kind==='entry' && category==='Personas dentro')actions.push(primary('data-exit','Registrar salida'));
+  if(kind==='draft')actions.push(primary('data-resume','Revisar / continuar'));
+  if(kind==='object' && status==='En resguardo')actions.push(primary('data-deliver','Entregar objeto'));
+  if(kind==='tag')actions.push(primary('data-return','Registrar recuperación'));
+  if(kind==='emergency')actions.push(primary('data-attention','Completar atención'));
+  const announcement=postLink(record);
+  if(announcement)actions.push(announcement);
+  const photos=kind==='object' && (source.data.foto_objeto || source.foto_entrega)
+    ? '<details><summary>Fotos</summary>'+objectPhotoMarkup(source.data.foto_objeto)+objectPhotoMarkup(source.foto_entrega)+'</details>':'';
+  return '<article class="card record-card"><header><h2>'+esc(record.title)+'</h2><span class="badge">'+esc(status)+'</span></header>'+
+    (record.details?'<p class="record-details">'+esc(record.details)+'</p>':'')+
+    insideGroupCard(record)+photos+(kind==='entry'?Vehicle.comparison(source,esc):'')+
+    (actions.length?'<div class="record-actions">'+actions.join('')+'</div>':'')+'</article>';
+}
+function listPage(){
+  const categories=['Todos','Accesos pendientes','Personas dentro','Objetos en resguardo','Tags por recuperar','Borradores','Atenciones','Historial'];
+  const filters=categories.map(category=>'<button type="button" class="btn" data-act="filter:'+esc(category)+'" aria-pressed="'+(category===filter)+'">'+esc(category)+'</button>').join('');
+  return '<section class="records-view" aria-labelledby="records-title"><header class="records-heading"><h1 id="records-title">Personas dentro / pendientes</h1>'+
+    '<div class="record-navigation">'+button('Volver al inicio','home')+button('Ver registros pendientes','queue',true)+'</div></header>'+
+    '<label for="list-search">Buscar registros</label><input id="list-search" type="search" value="'+esc(query)+'" placeholder="Nombre, placa, tag o destino">'+
+    '<div class="records-layout"><nav class="record-filters" aria-label="Filtrar registros">'+filters+'</nav>'+
+    '<div id="records" class="record-results">'+listRecords()+'</div></div></section>';
+}
+function refreshListRecords(){
+  const records=app.querySelector('#records');
+  records.innerHTML=listRecords();
+  Photos.showPhotos(records);
 }
 function postLink(record) {
   const post=record.kind==='entry' && db.publicaciones_whatsapp?.find(item=>item.eventId===record.id);
@@ -894,18 +1056,13 @@ function render(focus=true) {
   Photos.showPhotos(app);
   refreshPlateReview();
   if(view==='home')Photos.clearTemporaryPhotos();
-  const field = app.querySelector('[data-question]')?.dataset.question;
-  if (view === 'wizard' && draft.data.operacion === 'entrada' && ['nombre_aviso','tipo_persona', 'identificacion'].includes(field)) {
-    const controls = document.createElement('div');
-    controls.className = 'qr-entry-actions';
-    controls.innerHTML = button('Escanear pase QR', 'qr-open', true);
-    if(field==='nombre_aviso')controls.innerHTML+=button('Leer nombre de la INE','ine-read');
-    app.querySelector('.question').append(controls);
+  if(view==='wizard' && draft.data.operacion==='entrada' && app.querySelector('[data-question="nombre_aviso"]')){
+    app.querySelector('.question').insertAdjacentHTML('beforeend','<div class="qr-entry-actions">'+button('Leer identificación','ine-read')+'</div>');
   }
   if(view==='wizard'){
     const question=app.querySelector('.question');
-    const next=question.querySelector('[data-act="menu-next"],[data-act="next"]');
-    const nav=(next || question.querySelector('[data-act="back"]'))?.closest('.actions');
+    const next=question.querySelector(destinationMenu?'[data-act="menu-next"]':'[data-act="next"]');
+    const nav=(next || question.querySelector(destinationMenu?'[data-act="menu-cancel"]':'[data-act="back"]'))?.closest('.actions');
     if(nav){
       if(!next){
         const commits=question.querySelector('[data-act^="commit:"]')?.closest('.actions');
@@ -1066,8 +1223,43 @@ document.addEventListener('keydown', event => {
   }
 });
 
+async function saveDraft(action) {
+  if(saveBusy)return;
+  saveBusy=true;
+  const pausing=action==='pause',login=action==='portal-login';
+  try{
+    const step=current()[cursor];
+    if((pausing || login) && !destinationMenu)capture(step);
+    await Photos.savePhoto(draft.data);
+    const next=M.clone(db);
+    const row={id:draft.sourceDraft||M.uid(),data:M.clone(draft.data),status:pausing?'En pausa':'Borrador',stepKey:step.key,created:draft.created,updated:M.now(),changes:draft.changes,vigilante:'Vigilante Demo'};
+    if(login && destinationMenu){
+      row.destinationMenu=M.clone(destinationMenu);
+      row.destinationMenu.detail=app.querySelector('#menu-detail')?.value || '';
+    }
+    next.drafts=next.drafts.filter(item=>item.id!==row.id);
+    next.drafts.push(row);
+    localStorage.setItem(storageKey,JSON.stringify(next));db=next;sessionStorage.removeItem(openCaseKey);
+    if(login){
+      sessionStorage.setItem('caseta-regreso',row.id);
+      if(location.origin==='https://neibora.com'){
+        (await import('./google-session.js?v=caseta-sesion-33')).forgetGoogleSession();
+        location.reload();
+      }else location.assign('/portal/#login');
+      return;
+    }
+    view=pausing?'queue':'home';queuePage=0;render();refreshPending();
+  }catch(e){error='No se guardó el borrador: '+e.message;render();}
+  finally{saveBusy=false;}
+}
+
 async function handleAction(event) {
   const el=event.target.closest('button');if(!el)return;
+  if(el.dataset.act==='object-photo-camera'){
+    await captureObjectPhoto(()=>Photos.takePhoto(app.closest('main')||app,{title:'Foto del objeto o documento'}));
+    return;
+  }
+  if(el.dataset.act==='object-photo-apply'){useObjectPhotoValue();return;}
   if(el.hasAttribute('data-count-step')) {
     const input = app.querySelector('[data-count="' + el.dataset.category + '"]');
     input.value = Math.max(0, Math.min(Number(input.max), (input.valueAsNumber || 0) + Number(el.dataset.countStep)));
@@ -1100,7 +1292,8 @@ async function handleAction(event) {
     applyPlateReview();
     return;
   }
-  if(el.matches('[data-vehicle-camera],[data-vehicle-remove],[data-use-vehicle-photo]')){
+  if(el.hasAttribute('data-vehicle-camera')){await scanEntryPass(true,false,'vehiculo');return;}
+  if(el.matches('[data-vehicle-remove],[data-use-vehicle-photo]')){
     await editVehicle(el);
     return;
   }
@@ -1136,9 +1329,22 @@ async function handleAction(event) {
     if(target>=0){cursor=target;error='';render();}
     return;
   }
+  if(el.dataset.act==='qr-open'){await scanEntryPass(true);return;}
   if(el.dataset.act==='menu-next'||el.dataset.act==='menu-cancel'){finishMenu(el.dataset.act==='menu-cancel');return;}
   if(destinationMenu && !el.hasAttribute('data-reply')){
     const s=destinationMenu.stack.at(-1);
+    if(el.hasAttribute('data-menu-remove')){
+      destinationMenu.rows=destinationMenu.rows.filter(row=>row.id!==el.dataset.menuRemove);
+      error='';render();
+      return;
+    }
+    if(el.hasAttribute('data-menu-cantidad')){
+      destinationMenu.quantity=el.dataset.menuCantidad;
+      menuDown('coto');
+      if(destinationMenu.quantity==='uno' && destinationMenu.rows.length>1){
+        destinationMenu.rows=[];render();
+      }
+    }
     if(el.hasAttribute('data-menu-coto'))menuDown('lugar',{coto:el.dataset.menuCoto});
     if(el.hasAttribute('data-menu-lugar'))menuDown(el.dataset.menuLugar==='Domicilio'?'calle':'detalle',{lugar:el.dataset.menuLugar});
     if(el.hasAttribute('data-menu-calle'))menuDown('numero',{calle:el.dataset.menuCalle});
@@ -1215,7 +1421,7 @@ async function handleAction(event) {
     cursor=current().findIndex(x=>x.key===step.key);render();return;
   }
   if(el.hasAttribute('data-exit')) {start('salida');draft.data.ingreso_id=el.dataset.exit;M.recoverEntry(draft.data,db,el.dataset.exit);cursor=current().findIndex(x=>x.key==='tipo_salida');render();return;}
-  if(el.hasAttribute('data-deliver')) {start('objetos');Object.assign(draft.data,{movimiento_objeto:'Entregar desde caseta',objeto_id:el.dataset.deliver});M.recoverObject(draft.data,db,el.dataset.deliver);cursor=current().findIndex(x=>x.key==='recibe_nombre');render();return;}
+  if(el.hasAttribute('data-deliver')) {start('objetos');Object.assign(draft.data,{movimiento_objeto:'Entregar desde caseta',objeto_id:el.dataset.deliver});M.recoverObject(draft.data,db,el.dataset.deliver);cursor=current().findIndex(x=>x.key==='foto_objeto');render();return;}
   if(el.hasAttribute('data-resume')) {
     const source=db.drafts.find(x=>x.id===el.dataset.resume);start(source.data.operacion,source.data);draft.sourceDraft=source.id;draft.changes=M.clone(source.changes||[]);cursor=Math.max(0,current().findIndex(step=>step.key===source.stepKey));render();sendReadyRequests(draft);refreshPending();return;
   }
@@ -1228,40 +1434,18 @@ async function handleAction(event) {
   const action=el.dataset.act;
   if(!action)return;
   if(action.startsWith('commit:')){close(action.split(':')[1]);return;}
-  if(action.startsWith('filter:')){filter=action.slice(7);render(false);return;}
+  if(action.startsWith('filter:')){
+    filter=action.slice(7);
+    for(const control of app.querySelectorAll('.record-filters button')){
+      control.setAttribute('aria-pressed',String(control===el));
+    }
+    refreshListRecords();
+    return;
+  }
   switch(action) {
-    case 'qr-home': start('entrada'); scanEntryPass(true); break;
-    case 'qr-open': scanEntryPass(); break;
+    case 'qr-home': start('entrada'); scanEntryPass(true,true); break;
     case 'next':advance();break;
-    case 'ine-read':{
-      if(el.disabled)break;
-      el.disabled=true;
-      const name=app.querySelector('#capture-name') || (current()[cursor].key==='nombre_aviso' && app.querySelector('#answer'));
-      try{
-        const {openIneReader}=await import('./ine-reader.js');
-        if(!name?.isConnected)break;
-        const proposal=await openIneReader(app.closest('main')||app,name.value);
-        if(proposal && name.isConnected){
-          if(proposal.fromOcr)name.dataset.source='ocr_ine_local';
-          else if(name.value!==proposal.name)name.dataset.source='manual';
-          name.value=proposal.name;
-          if(proposal.photographed){
-            const id=app.querySelector('#capture-id');
-            if(id)id.value='INE';
-            else if(draft.data.personas?.[0])draft.data.personas[0].identificacion='INE';
-          }
-          const reviewed=app.querySelector('#capture-reviewed');
-          if(reviewed)reviewed.checked=false;
-          name.focus();
-        }
-      }catch{if(name?.isConnected)app.querySelector('#error').textContent='No se pudo abrir la lectura. Puedes escribir el nombre.';}
-      finally{el.disabled=false;}
-      break;
-    }
-    case 'demo-read':{
-      const step=current()[cursor];answer(step,{nombre:'Lucía Persona Demo',identificacion:'INE',medio_ingreso:'Automóvil',placas:'DEMO-204',revisado:false,fuente:'lectura_simulada'});
-      render();break;
-    }
+    case 'ine-read':await scanEntryPass(true,false,'identificacion');break;
     case 'prepare-requests':{
       if(draft.data.grupo_edicion){error='Confirma primero el conteo en Grupo que entra.';render();break;}
       capture(current()[cursor]);try{requestsWhenReady();error='';}catch(e){error=e.message;}render();break;
@@ -1279,25 +1463,7 @@ async function handleAction(event) {
     case 'discard':if(draft.sourceDraft){db.drafts=db.drafts.filter(row=>row.id!==draft.sourceDraft);persist();}sessionStorage.removeItem(openCaseKey);W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';render();break;
     case 'portal-login':
     case 'pause':
-    case 'save-draft':{
-      if(saveBusy)break;
-      saveBusy=true;
-      try{
-        const pausing=el.dataset.act==='pause';
-        if(pausing || el.dataset.act==='portal-login')capture(current()[cursor]);
-        await Photos.savePhoto(draft.data);
-        const next=M.clone(db);
-        next.drafts=next.drafts.filter(x=>x.id!==draft.sourceDraft);
-        next.drafts.push({id:draft.sourceDraft||M.uid(),data:M.clone(draft.data),status:pausing?'En pausa':'Borrador',stepKey:current()[cursor].key,created:draft.created,updated:M.now(),changes:draft.changes,vigilante:'Vigilante Demo'});
-        localStorage.setItem(storageKey,JSON.stringify(next));db=next;sessionStorage.removeItem(openCaseKey);
-        if(el.dataset.act==='portal-login'){
-          sessionStorage.setItem('caseta-regreso',next.drafts.at(-1).id);
-          if(location.origin==='https://neibora.com'){(await import('./google-session.js')).forgetGoogleSession();location.reload();}else location.assign('/portal/#login');return;
-        }
-        view=pausing?'queue':'home';queuePage=0;render();refreshPending();
-      }catch(e){error='No se guardó el borrador: '+e.message;render();}finally{saveBusy=false;}
-      break;
-    }
+    case 'save-draft':await saveDraft(el.dataset.act);break;
     case 'add': {
       const step=current()[cursor],list=draft.data[step.collection],max=Number(step.group.getAttribute('maximo'));
       if(step.collection==='destinos'){openDestinations();break;}
@@ -1342,11 +1508,21 @@ app.addEventListener('input',event=>{
   if(input.id==='reference-search') {
     optionsPage=0;pageOptions();
   }
+  if(view==='wizard' && (input.id==='capture-name' || (input.id==='answer' && app.querySelector('[data-question="nombre_aviso"]')))){
+    const name=app.querySelector('[data-visit-name]');
+    if(name)name.textContent=input.value.trim() || 'Visita por identificar';
+  }
   if(input.id==='list-search') {
-    query=input.value;const pos=input.selectionStart;render(false);const replacement=document.querySelector('#list-search');replacement.focus();replacement.setSelectionRange(pos,pos);
+    query=input.value;refreshListRecords();
   }
 });
 app.addEventListener('change',event=>{
+  if(event.target.hasAttribute('data-object-photo-file')){
+    const file=event.target.files[0];
+    event.target.value='';
+    if(file)void captureObjectPhoto(()=>file);
+    return;
+  }
   if(event.target.id==='capture-medium'){
     const fields=app.querySelector('[data-plate-fields]');
     fields.hidden=!Vehicle.isMotorized(event.target.value);
@@ -1393,27 +1569,22 @@ function refreshPlateReview() {
   if(!state){slot.replaceChildren();return;}
   const cancel='<button type="button" class="btn" data-plate-cancel>Descartar lectura</button>';
   slot.innerHTML='<p class="mini" role="status" data-plate-status>'+esc(state.status)+'</p>'+(state.reading?cancel:
-    '<label for="vehicle-read-plate">Revisa o corrige las placas</label><input id="vehicle-read-plate" maxlength="30" autocapitalize="characters" autocomplete="off" data-plate-candidate value="'+esc(state.value)+'"><div class="actions"><button type="button" class="btn primary" data-plate-apply>Usar estas placas</button>'+cancel+'</div>');
+    '<label for="vehicle-read-plate">'+(state.value?'Placa sugerida':'Placa manual')+'</label><input id="vehicle-read-plate" maxlength="30" autocapitalize="characters" autocomplete="off" data-plate-candidate value="'+esc(state.value)+'"><div class="actions"><button type="button" class="btn primary" data-plate-apply>Confirmar placa</button>'+cancel+'</div>');
   if(!state.reading)slot.querySelector('[data-plate-candidate]').oninput=event=>{state.value=event.target.value;};
 }
-async function startPlateReview(owner,photoId,source) {
+async function startPlateReview(owner,photoId) {
   if(!photoId || view!=='wizard' || owner!==draft)return;
   dismissPlateReview();
   const state={owner,photoId,controller:new AbortController(),reading:true,value:'',status:'Leyendo las placas de la foto…'};
   plateReview=state;refreshPlateReview();
   try {
-    const {readPlate}=await import('./placas.js');
-    const blob=source || await Photos.photoBlob(photoId);
-    const value=await readPlate(blob,{signal:state.controller.signal,onStatus(message){
-      if(plateReview!==state)return;
-      state.status=message;
-      const status=app.querySelector('[data-plate-status]');
-      if(status)status.textContent=message;
-    }});
+    const {readVehiclePlate}=await import('./lectura-vehiculo.js');
+    const blob=await Photos.photoBlob(photoId);
+    const value=await readVehiclePlate(blob,{signal:state.controller.signal});
     state.value=value;
     state.status=value?'Lectura propuesta. Compárala con la foto antes de usarla.':'No se distinguió una placa con claridad. Puedes escribirla o tomar otra foto.';
   } catch(e) {
-    state.status='No se pudo leer la placa. Puedes escribirla o tomar otra foto.';
+    state.status=e.message+' Puedes escribir la placa o tomar otra foto.';
   } finally {
     state.reading=false;
     if(plateReview===state)refreshPlateReview();
@@ -1446,11 +1617,10 @@ async function editVehicle(control,file) {
   const status=editor.querySelector('[data-vehicle-status]');
   editor.dataset.busy='true';
   try{
-    let photo,source;
-    if(control.hasAttribute('data-vehicle-camera') || file){
-      source=file || await Photos.takePhoto(app.closest('main')||app,{title:'Foto frontal del vehículo'});
-      if(!source)return;
-      photo=await Photos.preparePhoto(source,'frente_vehiculo');
+    let photo;
+    if(file){
+      dismissPlateReview();refreshPlateReview();
+      photo=await Photos.preparePhoto(file,'frente_vehiculo');
     }
     if(view!=='wizard'||draft!==owner||!editor.isConnected)return;
     capture(current()[cursor]);
@@ -1470,7 +1640,7 @@ async function editVehicle(control,file) {
     const replacement=app.querySelector('[data-vehicle-status]');
     if(replacement)replacement.textContent=control.hasAttribute('data-use-vehicle-photo')?'Foto elegida para el anuncio.':photo?'Foto frontal guardada en la ficha.':'Foto frontal retirada.';
     app.querySelector('[data-vehicle-camera]')?.focus({preventScroll:true});
-    if(photo)void startPlateReview(owner,photo.id,source);
+    if(photo)void startPlateReview(owner,photo.id);
   }catch(e){if(status.isConnected)status.textContent=e.message;}
   finally{delete editor.dataset.busy;}
 }
@@ -1479,7 +1649,7 @@ async function editPhoto(control, source) {
   changingPhoto=true;
   const owner=view==='saved'?saved:draft;
   const initialView=view;
-  const panel=control.closest('.post-preview');
+  const panel=control.closest('.post-preview, [data-entry-photo-step]');
   const status=panel.querySelector('[data-photo-status]');
   try{
     const file=source && await source();
@@ -1509,6 +1679,7 @@ async function editPhoto(control, source) {
     const old=Photos.photoOf(owner.data);
     owner.data.evidencias_bitacora=media;
     recordChange('foto_anuncio',photo?.id||null,old?.id||null);
+    if(panel.hasAttribute('data-entry-photo-step'))panel.outerHTML=entryPhotoStep(owner.data);
     // Only redraw publication previews. Unsubmitted text in the current question survives.
     for(const preview of app.querySelectorAll('.post-preview')){
       const title=preview.querySelector('h3').textContent;
@@ -1524,7 +1695,7 @@ async function editPhoto(control, source) {
   finally{changingPhoto=false;}
 }
 try {
-  if(location.origin==='https://neibora.com')await (await import('./google-session.js')).login(app);
+  if(location.origin==='https://neibora.com')await (await import('./google-session.js?v=caseta-sesion-33')).login(app);
   const response=await fetch('./flujo.xml',{cache:'no-store'});if(!response.ok)throw Error('No se pudo cargar el XML.');
   flow=E.parseFlow(await response.text());W.policyFromFlow(flow);render();
   const resumeId=sessionStorage.getItem('caseta-regreso');
@@ -1537,7 +1708,14 @@ try {
     const source=db.drafts.find(row=>row.id===resumeId);
     if(source){
       start(source.data.operacion,source.data);draft.sourceDraft=source.id;
-      cursor=nextQuestionIndex(current(),0);render();
+      draft.created=source.created;
+      draft.changes=M.clone(source.changes || []);
+      const steps=current(),index=steps.findIndex(step=>step.key===source.stepKey);
+      cursor=index>=0?index:nextQuestionIndex(steps,0);
+      destinationMenu=source.destinationMenu ? M.clone(source.destinationMenu) : null;
+      render();
+      const detail=app.querySelector('#menu-detail');
+      if(detail)detail.value=destinationMenu?.detail || '';
     }
   }
 } catch(e) {app.innerHTML='<section class="panel"><h1>No se pudo abrir la demo</h1><p>'+esc(e.message)+'</p><p>Ejecuta el servidor local indicado en README.md; no abras el HTML directamente como archivo.</p></section>';}

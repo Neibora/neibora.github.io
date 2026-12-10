@@ -37,11 +37,16 @@ function frontImage(card, escape) {
     : '';
 }
 
+export function normalizePlate(input) {
+  const value=input.trim().replace(/\s+/g,' ').toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9 -]{0,28}[A-Z0-9]$/.test(value)) throw Error('Revisa las placas y usa letras, números, espacios o guiones.');
+  return value;
+}
+
 export function acceptPlate(d, photoId, input) {
   const card=d.ficha_vehiculo;
   if (!canPhotograph(d) || !photoId || card?.foto?.id !== photoId) throw Error('Vuelve a revisar la foto frontal de este vehículo.');
-  const value=input.trim().replace(/\s+/g,' ').toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9 -]{0,28}[A-Z0-9]$/.test(value)) throw Error('Revisa las placas y usa letras, números, espacios o guiones.');
+  const value=normalizePlate(input);
   if (d.placas !== value) {
     for (const auth of d.autorizaciones||[]) {
       if (auth.solicitud_id || auth.verificado!=='Sí') continue;

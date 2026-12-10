@@ -1,10 +1,15 @@
 import {createScannerCamera, decodeImage} from '/scanner/media.js';
-import {readIneName} from './ine-ocr.js';
-import {readPlate} from './placas.js';
-import {SAMPLES, readDemoPass} from '/scanner/demo-qr.js?v=caseta-placas-cotos-4';
+import {identificationOptions, readIdentity} from './lectura-identificacion.js?v=caseta-sesion-33';
+import {readVehicle} from './lectura-vehiculo.js?v=caseta-sesion-33';
+import {normalizePlate,isMotorized} from './vehiculo.js';
+import {recognizeLocally} from './ine-ocr.js?v=caseta-cotejo-28';
+import {plateFromOcr} from './placas.js';
+import {addressFromVisitText} from './texto-visita.js';
+import {destLabel} from './model.js';
+import {readDemoPass} from '/scanner/demo-qr.js?v=caseta-placas-cotos-4';
 
 // The reader owns a candidate until the guard accepts the review.
-export function openPassReader(host, {begin, describe, autoStart = false, initialCapture = {}}) {
+export function openPassReader(host, {begin, describe, autoStart = false, initialCapture = {}, scope = 'registro'}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'qr-reader';
   dialog.setAttribute('aria-labelledby', 'qr-title');
@@ -12,23 +17,14 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
     <div class="qr-scroll"><h2 id="qr-title" tabindex="-1">Cámara de entrada</h2>
     <p id="qr-status" aria-live="polite" role="status"></p>
     <section id="qr-source">
-      <div class="capture-modes" role="group" aria-label="Qué vas a capturar">
-        <button class="btn" type="button" data-capture-mode="qr" aria-pressed="true">Escanear QR</button>
-        <button class="btn" type="button" data-capture-mode="ine" aria-pressed="false">INE <span data-capture-check="ine" hidden>✓</span></button>
-        <button class="btn" type="button" data-capture-mode="vehicle" aria-pressed="false">Frente del vehículo <span data-capture-check="vehicle" hidden>✓</span></button>
-      </div>
-      <p id="capture-guide">Centra el código QR en la cámara.</p>
+      <label for="qr-camera-device">Cámara</label>
+      <select id="qr-camera-device"><option value="">Cámara predeterminada</option></select>
       <video muted playsinline hidden aria-label="Vista de la cámara"></video>
       <button type="button" class="btn primary" id="qr-camera">Abrir cámara</button>
+      <button type="button" class="btn primary" data-capture-shutter hidden>Tomar foto</button>
+      <label for="qr-image">Elegir archivo</label>
+      <input type="file" accept="image/*,.txt,text/plain" id="qr-image">
       ${captureFields}
-      <div id="qr-examples">
-      <label for="qr-image">Foto del código QR</label>
-      <input type="file" accept="image/*" id="qr-image">
-      <label for="qr-sample-coto">Coto de los pases de prueba</label>
-      <select id="qr-sample-coto"></select>
-      <div class="actions qr-samples"></div>
-      <p><a href="/accesos/pases.html" target="_blank" rel="noopener">Ver o imprimir los ocho pases</a></p>
-      </div>
     </section>
     <section id="qr-review" hidden>
       <p id="qr-issuer"></p>
@@ -50,7 +46,7 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
       <button class="btn primary" data-qr-action="apply" type="button" hidden>${location.hostname.endsWith(".trycloudflare.com") ? "Continuar en demo" : "Continuar y solicitar autorización"}</button>
       <button class="btn" data-qr-action="retry" type="button" hidden>Leer otro pase</button>
       <button class="btn" data-qr-action="cancel" type="button">Cancelar</button>
-      <button type="button" class="btn primary" data-capture-continue>Continuar sin QR</button>
+      <button type="button" class="btn primary" data-capture-continue>Continuar sin foto</button>
     </div>`;
   host.append(dialog);
   const find = selector => dialog.querySelector(selector);
@@ -64,22 +60,29 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
   let sequence = 0;
   let cameraGeneration = 0;
   let cameraState = 'idle';
-  let cameraFailed = false;
-  let mode = 'qr';
+  const device=find('#qr-camera-device');
+  const deviceKey='neibora-caseta-camera';
+  let selectedDevice=localStorage.getItem(deviceKey) || '';
+  async function listDevices(){
+    if(!navigator.mediaDevices?.enumerateDevices)return;
+    const cameras=(await navigator.mediaDevices.enumerateDevices()).filter(item=>item.kind==='videoinput' && item.deviceId);
+    if(!dialog.isConnected)return;
+    device.replaceChildren(new Option('Cámara predeterminada',''));
+    cameras.forEach((item,index)=>device.add(new Option(item.label || 'Cámara '+(index+1),item.deviceId)));
+    device.value=cameras.some(item=>item.deviceId===selectedDevice)?selectedDevice:'';
+  }
   const camera = createScannerCamera(video, {onInterrupted() {
     resetRead();
     message.textContent = 'La cámara se detuvo. Puedes volver a abrirla.';
   }});
-  const photos = createPhotoCapture(dialog, {
-    snapshot: () => camera.snapshot(),
-    initial: initialCapture,
-    onChange: text => { message.textContent = text; }
-  });
+  const photos=createPhotoCapture(dialog,{initial:initialCapture,scope});
+  photos.reset();
+  const shutter=find('[data-capture-shutter]');
   function stopCamera() {
     cameraGeneration += 1;
     camera.stop();
     cameraState = 'idle';
-    photos.setLive(false);
+    shutter.hidden=true;
     video.hidden = true;
     find('#qr-camera').hidden = false;
     find('#qr-camera').disabled = false;
@@ -158,27 +161,45 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
       : error.name === 'NotFoundError' ? 'No se encontró una cámara. Puedes elegir una foto.'
       : error.message;
   }
-  async function verify(raw, attempt) {
-    if (attempt !== sequence) return;
-    stopCamera();
-    message.textContent = 'Comprobando la firma del pase…';
-    try {
-      if (!raw) throw new Error('No se encontró un QR legible en la imagen.');
-      const result = await readDemoPass(raw);
-      if (attempt === sequence) showReview(result);
-    } catch (error) { showError(error, attempt); }
+  async function verify(raw,attempt){
+    if(attempt!==sequence)return;
+    message.textContent='Comprobando la firma del pase…';
+    try{
+      const verified=await readDemoPass(raw);
+      if(attempt!==sequence)return;
+      camera.pauseScan();
+      if(scope==='registro'){
+        stopCamera();
+        showReview(verified);
+      }else photos.reviewPass(verified);
+    }catch(error){showError(error,attempt);}
   }
-  async function readPhoto(load) {
-    const attempt = resetRead();
-    message.textContent = 'Leyendo imagen…';
-    try {
-      const blob = await load();
-      if (attempt === sequence) await verify(await decodeImage(blob), attempt);
-    } catch (error) { showError(error, attempt); }
+  async function readPhoto(load){
+    const attempt=++sequence;
+    camera.pauseScan();
+    photos.reset();
+    message.textContent='Leyendo archivo…';
+    try{
+      const blob=await load();
+      if(attempt!==sequence)return;
+      if(!blob?.size || blob.size>24*1024*1024)throw Error('Elige una imagen o texto de hasta 24 MB.');
+      const isText=blob.type==='text/plain' || /\.txt$/i.test(blob.name || '');
+      const raw=isText?(await blob.text()).trim():await decodeImage(blob);
+      if(attempt!==sequence)return;
+      if(raw?.startsWith('NBD1.'))await verify(raw,attempt);
+      else {
+        message.textContent='';
+        await photos.recognize(blob,isText?raw:null);
+      }
+    }catch(error){showError(error,attempt);}
   }
-  function startScanning() {
-    const attempt = sequence;
-    camera.scan(raw => verify(raw, attempt), error => showError(error, attempt));
+  function startScanning(){
+    const attempt=sequence;
+    camera.scan(raw=>{
+      if(attempt!==sequence)return;
+      if(raw.startsWith('NBD1.'))void verify(raw,attempt);
+      else message.textContent='Toma una foto para leer los datos visibles.';
+    },error=>showError(error,attempt));
   }
   async function startCamera() {
     if (cameraState !== 'idle') return;
@@ -188,74 +209,41 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
     find('#qr-camera').disabled = true;
     message.textContent = 'Esperando permiso de cámara…';
     try {
-      await camera.start();
+      try{await camera.start(selectedDevice);}
+      catch(error){
+        if(generation!==cameraGeneration || !selectedDevice || !['OverconstrainedError','NotFoundError'].includes(error.name))throw error;
+        selectedDevice='';
+        localStorage.removeItem(deviceKey);
+        await camera.start();
+      }
       if (generation !== cameraGeneration) return;
       cameraState = 'live';
-      cameraFailed = false;
-      photos.setLive(true);
+      shutter.hidden=false;
+      selectedDevice=camera.deviceId() || selectedDevice;
+      if(selectedDevice)localStorage.setItem(deviceKey,selectedDevice);
+      void listDevices().catch(()=>{});
+
       find('#qr-camera').hidden = true;
       message.textContent = '';
-      if (mode === 'qr') startScanning();
+      startScanning();
     } catch (error) {
       if (generation !== cameraGeneration) return;
-      cameraFailed = true;
       showError(error, sequence);
     }
   }
   find('#qr-camera').onclick = startCamera;
-  for (const button of dialog.querySelectorAll('[data-capture-mode]')) {
-    button.onclick = () => {
-      const next = button.dataset.captureMode;
-      if (next === mode) return;
-      if (next === 'qr' && photos.hasChanges()) {
-        if (!window.confirm('¿Descartar la captura sin QR y volver al escaneo?')) return;
-        photos.clear();
-      }
-      mode = next;
-      sequence += 1;
-      camera.pauseScan();
-      photos.setMode(mode);
-      for (const other of dialog.querySelectorAll('[data-capture-mode]')) {
-        other.setAttribute('aria-pressed', String(other === button));
-      }
-      find('#qr-examples').hidden = mode !== 'qr';
-      find('[data-capture-continue]').textContent = mode === 'qr' ? 'Continuar sin QR' : 'Continuar con la entrada';
-      find('#capture-guide').textContent = {
-        qr:'Centra el código QR en la cámara.',
-        ine:'Enfoca el bloque NOMBRE de la INE. La foto se descarta después de la lectura.',
-        vehicle:'Encuadra el frente completo del vehículo con las placas legibles.'
-      }[mode];
-      message.textContent = cameraFailed ? 'Puedes elegir una foto o volver a abrir la cámara.' : '';
-      if (cameraState === 'live' && mode === 'qr') startScanning();
-      if (cameraState === 'idle' && !cameraFailed) startCamera();
-    };
-  }
-  find('#qr-image').onchange = event => {
-    const file = event.target.files[0];
-    event.target.value = '';
-    if (file) readPhoto(() => file);
+  shutter.onclick=()=>readPhoto(()=>camera.snapshot());
+  device.onchange=()=>{
+    selectedDevice=device.value;
+    localStorage.setItem(deviceKey,selectedDevice);
+    resetRead();
+    void startCamera();
   };
-  const sampleCoto = find('#qr-sample-coto');
-  for (const coto of new Set(SAMPLES.map(sample=>sample.coto))) sampleCoto.add(new Option(coto,coto));
-  function sampleButton(sample, index) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'btn';
-    button.dataset.qrSample = index;
-    button.textContent = sample.title+' · Casa '+sample.number;
-    button.hidden = sample.coto !== sampleCoto.value;
-    button.dataset.coto = sample.coto;
-    button.onclick = () => readPhoto(async () => {
-      const response = await fetch(new URL(sample.src, new URL('/scanner/', location.href)));
-      if (!response.ok) throw new Error('No se pudo abrir el pase de prueba.');
-      return response.blob();
-    });
-    return button;
-  }
-  const buttons = SAMPLES.map(sampleButton);
-  find('.qr-samples').append(...buttons);
-  sampleCoto.onchange = () => {
-    for (const button of buttons) button.hidden = button.dataset.coto !== sampleCoto.value;
+  void listDevices().catch(()=>{});
+  find('#qr-image').onchange=event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if(file)void readPhoto(()=>file);
   };
   find('#qr-review').oninput = refreshPreview;
   retry.onclick = () => { resetRead(); resetReview(); };
@@ -282,7 +270,7 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
       sequence += 1;
       cancelSession();
       camera.dispose();
-      photos.clear();
+      photos.reset();
       window.removeEventListener('pagehide', dismiss);
       dialog.remove();
       resolve(result);
@@ -295,158 +283,153 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
   });
 }
 
-const captureFields = `
-  <div id="capture-photos" hidden>
-    <button class="btn primary" type="button" data-capture-shutter disabled>Tomar foto</button>
-    <label for="capture-image" data-capture-file-label>Elegir una foto</label>
-    <input id="capture-image" type="file" accept="image/*" data-capture-file>
-    <div class="card" data-capture-name-review hidden>
-      <label for="capture-ine-name">Nombre (puede ser parcial)</label>
+const captureFields=`
+  <section data-capture-review hidden>
+    <h3>Revisa los datos</h3>
+    <p role="status" data-capture-status="ine"></p>
+    <button type="button" class="btn" data-capture-login hidden>Iniciar sesión</button>
+    <div data-capture-auth hidden></div>
+    <div data-capture-identity hidden>
+      <label for="capture-ine-name">Nombre</label>
       <input id="capture-ine-name" maxlength="120" autocomplete="off" data-capture-name>
-      <p class="mini" role="status" data-capture-status="ine"></p>
+      <label for="capture-document-type">Tipo de identificación</label>
+      <select id="capture-document-type">${identificationOptions}</select>
     </div>
-    <div class="card" data-capture-vehicle-review hidden>
-      <img data-capture-preview alt="Foto frontal para revisar las placas">
+    <label class="check" data-capture-address-label hidden>
+      <input type="checkbox" data-capture-address><span></span>
+    </label>
+    <details data-capture-vehicle hidden>
+      <summary>Datos del vehículo</summary>
+      <label for="capture-front-plate">Placa</label>
+      <input id="capture-front-plate" maxlength="30" autocomplete="off" data-capture-plate>
       <label for="capture-front-medium">Tipo de vehículo</label>
-      <select id="capture-front-medium" data-capture-medium required>
-        <option value="">Elige el tipo de vehículo</option><option>Moto</option><option>Automóvil</option><option>Vehículo de carga</option>
+      <select id="capture-front-medium" data-capture-medium>
+        <option value="">Selecciona el tipo</option><option>Moto</option><option>Automóvil</option><option>Vehículo de carga</option>
       </select>
-      <div data-capture-plate-review hidden>
-        <label for="capture-front-plate">Revisa las placas</label>
-        <input id="capture-front-plate" maxlength="24" autocomplete="off" data-capture-plate>
-        <p class="mini" role="status" data-capture-status="vehicle"></p>
-      </div>
-    </div>
-  </div>`;
+    </details>
+  </section>`;
 
-// Everything is provisional until the guard continues. Only the front photo
-// leaves this dialog. The identification is passed directly to local OCR.
-function createPhotoCapture(dialog, {snapshot, initial, onChange}) {
-  const find = selector => dialog.querySelector(selector);
-  const shutter = find('[data-capture-shutter]');
-  const file = find('[data-capture-file]');
-  const name = find('[data-capture-name]');
-  const plate = find('[data-capture-plate]');
-  const medium = find('[data-capture-medium]');
-  const preview = find('[data-capture-preview]');
-  const pending = new Map();
-  let mode = 'qr';
-  let live = false;
-  let ineTaken = false;
-  let nameFromOcr = false;
-  let front = null;
-  let previewUrl = '';
-
-  function update() {
-    find('#capture-photos').hidden = mode === 'qr';
-    find('[data-capture-name-review]').hidden = mode !== 'ine' || (!ineTaken && !initial.name);
-    find('[data-capture-vehicle-review]').hidden = mode !== 'vehicle' || !front;
-    find('[data-capture-plate-review]').hidden = !medium.value;
-    shutter.disabled = !live;
-    shutter.textContent = mode === 'ine' ? 'Tomar foto de la INE' : 'Tomar foto del frente';
-    find('[data-capture-file-label]').textContent = mode === 'ine' ? 'Elegir foto de la INE' : 'Elegir foto del frente';
-    name.disabled = pending.has('ine');
-    plate.disabled = pending.has('vehicle');
-    find('[data-capture-continue]').disabled = pending.size > 0;
-    find('[data-capture-check="ine"]').hidden = !ineTaken;
-    find('[data-capture-check="vehicle"]').hidden = !front;
+function createPhotoCapture(dialog,{initial,scope}){
+  const find=selector=>dialog.querySelector(selector);
+  const name=find('[data-capture-name]'),type=find('#capture-document-type');
+  const plate=find('[data-capture-plate]'),medium=find('[data-capture-medium]');
+  const review=find('[data-capture-review]'),identity=find('[data-capture-identity]');
+  const addressLabel=find('[data-capture-address-label]'),addressCheck=find('[data-capture-address]');
+  const vehicle=find('[data-capture-vehicle]'),status=find('[data-capture-status]');
+  const continueButton=find('[data-capture-continue]');
+  const loginButton=find('[data-capture-login]');
+  const authHost=find('[data-capture-auth]');
+  let pending,proposal,blob,retryImage,authAttempt;
+  function reset(){
+    pending?.abort();
+    authAttempt?.abort();
+    pending=proposal=blob=retryImage=authAttempt=null;
+    authHost.replaceChildren();
+    review.hidden=identity.hidden=vehicle.hidden=addressLabel.hidden=loginButton.hidden=authHost.hidden=true;
+    continueButton.disabled=false;
+    continueButton.textContent='Continuar sin archivo';
   }
-  function clear() {
-    for (const attempt of pending.values()) attempt.abort();
-    pending.clear();
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = '';
-    preview.removeAttribute('src');
-    front = null;
-    ineTaken = false;
-    nameFromOcr = false;
-    name.value = initial.name || '';
-    plate.value = initial.plate || '';
-    medium.value = initial.medium || '';
-    for (const status of dialog.querySelectorAll('[data-capture-status]')) status.textContent = '';
-    update();
+  function show(data,image){
+    proposal=data;
+    blob=image;
+    review.hidden=false;
+    name.value=data.name || initial.name || '';
+    type.value=data.type || initial.identificacion || '';
+    plate.value=data.plate || '';
+    medium.value=data.medium || (isMotorized(initial.medium)?initial.medium:'');
+    identity.hidden=scope==='vehiculo' || !(data.name || data.type || scope==='identificacion');
+    vehicle.hidden=scope==='identificacion';
+    vehicle.open=!vehicle.hidden && Boolean(data.plate || data.medium || scope==='vehiculo');
+    find('label[for="capture-front-plate"]').textContent=data.plate?'Placa sugerida':'Placa (opcional)';
+    addressLabel.hidden=scope!=='registro' || !data.address;
+    addressCheck.checked=!addressLabel.hidden;
+    addressLabel.querySelector('span').textContent=data.address?'Usar '+destLabel(data.address):'';
+    const hasSuggestion=Boolean(data.name || data.type || data.plate || data.medium || !addressLabel.hidden);
+    loginButton.hidden=!data.loginRequired;
+    status.textContent=data.loginRequired
+      ? 'Inicia sesión para usar el reconocimiento.'
+      : [
+        hasSuggestion?'Confirma o corrige los datos antes de continuar.':'Sin datos legibles.',
+        data.plateError || (!hasSuggestion && data.readError)
+      ].filter(Boolean).join(' ');
+    continueButton.textContent=hasSuggestion?'Usar datos y continuar':'Continuar';
   }
-  async function take(load) {
-    const kind = mode;
-    if (kind === 'qr') return;
-    pending.get(kind)?.abort();
-    const attempt = new AbortController();
-    const {signal} = attempt;
-    const status = find('[data-capture-status="'+kind+'"]');
-    pending.set(kind, attempt);
-    update();
-    try {
-      const blob = await load();
-      if (signal.aborted) return;
-      if (!blob?.size || blob.size > 24 * 1024 * 1024) throw Error('Elige una imagen de hasta 24 MB.');
-      if (kind === 'ine') {
-        ineTaken = true;
-      } else {
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        front = blob;
-        plate.value = '';
-        previewUrl = URL.createObjectURL(blob);
-        preview.src = previewUrl;
+  async function recognize(image,text){
+    reset();
+    const attempt=new AbortController();
+    pending=attempt;
+    const {signal}=attempt;
+    review.hidden=false;
+    status.textContent='Leyendo los datos…';
+    continueButton.disabled=true;
+    try{
+      if(text!==null){
+        show({address:addressFromVisitText(text)},null);
+        return;
       }
-      update();
-      onChange('');
-      const recognize = kind === 'ine' ? readIneName : readPlate;
-      const input = kind === 'ine' ? name : plate;
-      const label = kind === 'ine' ? 'el nombre' : 'las placas';
-      status.textContent = 'Leyendo '+label+'…';
-      try {
-        const value = await recognize(blob, {signal, onStatus:text => {
-          if (!signal.aborted) status.textContent = text;
-        }});
-        if (signal.aborted) return;
-        if (value) {
-          input.value = value;
-          if (kind === 'ine') nameFromOcr = true;
+      const readings=await Promise.allSettled([
+        scope==='vehiculo'?null:readIdentity(image,{signal}),
+        scope==='registro'?recognizeLocally(image,{signal,label:'los datos de la visita',
+          extract:({text,confidence,blocks})=>confidence>=65?{text,plate:plateFromOcr({text,confidence,blocks})}:null}):null
+      ]);
+      signal.throwIfAborted();
+      const id=readings[0].value || {}, printed=readings[1].value || {};
+      const address=id.type && !/\b(coto|destino)\b/i.test(printed.text || '')?null:addressFromVisitText(printed.text);
+      let vehicleRead={plate:printed.plate},plateError='',loginRequired=id.loginRequired;
+      if(!vehicleRead.plate && scope!=='identificacion'){
+        try{
+          vehicleRead=await readVehicle(image,{signal});
+        }catch(error){
+          signal.throwIfAborted();
+          if(error.status===401)loginRequired=true;
+          else plateError=error.message;
         }
-        status.textContent = value ? 'Revisa o corrige '+label+' antes de continuar.' :
-          'La lectura no fue clara. Puedes escribir el dato o tomar otra foto.';
-      } catch {
-        if (!signal.aborted) status.textContent = 'Lectura no disponible. Puedes capturar el dato a mano o tomar otra foto.';
       }
-    } catch (error) {
-      if (!signal.aborted) onChange(error.message);
-    } finally {
-      if (pending.get(kind) === attempt) {
-        pending.delete(kind);
-        update();
-      }
-    }
+      signal.throwIfAborted();
+      if(vehicleRead.plateUncertain)plateError='La placa no se distinguió con confianza. Puedes escribirla en Datos del vehículo.';
+      if(loginRequired)retryImage=image;
+      show({...id,...vehicleRead,address,plateError,loginRequired},scope==='vehiculo'?image:null);
+    }catch(error){if(!signal.aborted)status.textContent=error.message;}
+    finally{if(pending===attempt){continueButton.disabled=false;pending=null;}}
   }
-  shutter.onclick = () => take(snapshot);
-  medium.onchange = update;
-  file.onchange = () => {
-    const selected = file.files[0];
-    file.value = '';
-    if (selected) take(() => selected);
+  loginButton.onclick=async()=>{
+    if(!retryImage || authAttempt)return;
+    const image=retryImage;
+    const attempt=new AbortController();
+    authAttempt=attempt;
+    loginButton.hidden=true;
+    authHost.hidden=false;
+    status.textContent='La lectura está pendiente.';
+    try{
+      const {login}=await import('./google-session.js?v=caseta-sesion-33');
+      await login(authHost,{force:true,signal:attempt.signal});
+      if(!attempt.signal.aborted)void recognize(image,null);
+    }catch(error){
+      if(attempt.signal.aborted)return;
+      authHost.hidden=true;
+      loginButton.hidden=false;
+      status.textContent=error.message;
+    }finally{if(authAttempt===attempt)authAttempt=null;}
   };
-  clear();
-  return {
-    setMode(value) { mode = value; update(); },
-    setLive(value) { live = value; update(); },
-    hasChanges() { return ineTaken || !!front || !!pending.size || name.value.trim() !== (initial.name || ''); },
-    clear,
-    result() {
-      if (pending.size) return null;
-      if (front && !medium.value) {
-        find('[data-capture-mode="vehicle"]').click();
-        medium.focus();
-        medium.reportValidity();
-        return null;
-      }
-      const result = {action:'capture'};
-      const reviewedName = name.value.trim();
-      if ((ineTaken || reviewedName !== (initial.name || '')) && reviewedName) {
-        result.name = reviewedName;
-        result.inePhotographed = ineTaken;
-        result.nameFromOcr = nameFromOcr;
-      }
-      if (front) result.vehicle = {blob:front, plate:plate.value.trim(), medium:medium.value};
-      return result;
+  return {reset,recognize,reviewPass(pass){
+    show(scope==='identificacion'?{name:pass.data.name}:{plate:pass.data.plate},null);
+    if(scope==='vehiculo' && isMotorized(pass.data.medium))medium.value=pass.data.medium;
+  },result(){
+    if(pending)return null;
+    const result={action:'capture'};
+    if(!proposal)return result;
+    if(!identity.hidden){
+      result.name=name.value.trim();
+      result.identification=type.value;
+      result.identityCaptured=true;
+      result.identitySource=result.name===proposal.name && proposal.source || 'manual';
     }
-  };
+    if(addressCheck.checked && proposal.address)result.address=proposal.address;
+    if(!vehicle.hidden && vehicle.open && (plate.value.trim() || medium.value)){
+      if(!medium.value){medium.focus();status.textContent='Selecciona el tipo de vehículo.';return null;}
+      try{result.vehicle={blob,medium:medium.value,plate:plate.value.trim()?normalizePlate(plate.value):''};}
+      catch(error){status.textContent=error.message;plate.focus();return null;}
+    }
+    return result;
+  }};
 }

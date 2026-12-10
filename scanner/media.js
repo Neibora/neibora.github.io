@@ -91,7 +91,7 @@ export function createScannerCamera(video, {onInterrupted} = {}) {
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', interrupt);
 
-  async function start() {
+  async function start(deviceId) {
     stop();
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Abre el escáner con HTTPS en un navegador con acceso a la cámara.');
@@ -101,7 +101,8 @@ export function createScannerCamera(video, {onInterrupted} = {}) {
     try {
       const incoming = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: {facingMode: {ideal: 'environment'}, width: {ideal: 1600}, height: {ideal: 1200}}
+        video: {...(deviceId?{deviceId:{exact:deviceId}}:{facingMode:{ideal:'environment'}}),
+          width:{ideal:1600},height:{ideal:1200}}
       });
       // A permission prompt may finish after Cancel, navigation, or a change of mode.
       if (current !== generation) {
@@ -160,5 +161,6 @@ export function createScannerCamera(video, {onInterrupted} = {}) {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pagehide', interrupt);
   }
-  return {start, stop, scan, pauseScan: () => clearTimeout(timer), snapshot, dispose};
+  return {start, stop, scan, pauseScan: () => clearTimeout(timer), snapshot, dispose,
+    deviceId:()=>stream?.getVideoTracks()[0]?.getSettings?.().deviceId || ''};
 }

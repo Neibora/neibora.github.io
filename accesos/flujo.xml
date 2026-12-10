@@ -26,16 +26,20 @@
     <Campo tipo="texto" etiqueta="Describe el movimiento especial" name="detalle_salida" condicion_tipo_salida="Otro movimiento" obligatorio="true"/>
   </Grupo>
   <Grupo nombre="Objetos" condicion_operacion="objetos">
-    <Campo tipo="opcion" etiqueta="¿Qué movimiento?" name="movimiento_objeto" obligatorio="true" invalida="objeto_id objeto_recuperado tipo_objeto descripcion_objeto cantidad_objeto referencia_objeto entrega_nombre recibe_nombre receptor_verificado destinos">
-      <Opcion>Recibir en caseta</Opcion><Opcion>Entregar desde caseta</Opcion><Opcion>Devolución</Opcion>
+    <Campo tipo="opcion" etiqueta="¿Qué movimiento?" name="movimiento_objeto" obligatorio="true" invalida="objeto_id objeto_recuperado tipo_objeto descripcion_objeto cantidad_objeto referencia_objeto entrega_nombre recibe_nombre receptor_verificado foto_objeto referencia_entrega lugar_hallazgo titular_objeto destinos">
+      <Opcion>Recibir en caseta</Opcion><Opcion>Registrar objeto encontrado</Opcion><Opcion>Entregar desde caseta</Opcion><Opcion>Devolución</Opcion>
     </Campo>
     <Campo tipo="referencia" catalogo="objetos" etiqueta="Busca el objeto en resguardo" name="objeto_id" obligatorio="true" condicion_movimiento_objeto="Entregar desde caseta|Devolución" accion="recuperar_objeto" invalida="recibe_nombre receptor_verificado"/>
-    <Campo tipo="opcion" etiqueta="¿Qué objeto recibes?" name="tipo_objeto" condicion_movimiento_objeto="Recibir en caseta" obligatorio="true">
+    <Campo tipo="opcion" etiqueta="¿Qué objeto recibes?" name="tipo_objeto" condicion_movimiento_objeto="Recibir en caseta|Registrar objeto encontrado" obligatorio="true">
       <Opcion>Tag</Opcion><Opcion>Llaves</Opcion><Opcion>Paquete</Opcion><Opcion>Mercancía</Opcion><Opcion>Documento</Opcion><Opcion>Otro</Opcion>
     </Campo>
-    <Campo tipo="texto" etiqueta="Descripción del objeto" name="descripcion_objeto" condicion_movimiento_objeto="Recibir en caseta" obligatorio="true"/>
-    <Campo tipo="numero" etiqueta="Cantidad recibida" name="cantidad_objeto" min="1" condicion_movimiento_objeto="Recibir en caseta" obligatorio="true"/>
-    <Campo tipo="texto" etiqueta="Referencia, número o guía" name="referencia_objeto" condicion_movimiento_objeto="Recibir en caseta"/>
+    <Campo tipo="foto_objeto" etiqueta="Foto o lectura de datos" name="foto_objeto"/>
+    <Campo tipo="texto" etiqueta="¿Dónde se encontró? (opcional)" name="lugar_hallazgo" condicion_movimiento_objeto="Registrar objeto encontrado"/>
+    <Campo tipo="texto" etiqueta="Nombre que figura en el objeto (opcional)" name="titular_objeto" condicion_movimiento_objeto="Registrar objeto encontrado"/>
+    <Campo tipo="texto" etiqueta="Descripción del objeto" name="descripcion_objeto" condicion_movimiento_objeto="Recibir en caseta|Registrar objeto encontrado" obligatorio="true"/>
+    <Campo tipo="numero" etiqueta="Cantidad recibida" name="cantidad_objeto" min="1" condicion_movimiento_objeto="Recibir en caseta|Registrar objeto encontrado" obligatorio="true"/>
+    <Campo tipo="texto" etiqueta="Referencia, número o guía" name="referencia_objeto" condicion_movimiento_objeto="Recibir en caseta|Registrar objeto encontrado"/>
+    <Campo tipo="texto" etiqueta="Referencia o placa de la entrega (opcional)" name="referencia_entrega" condicion_movimiento_objeto="Entregar desde caseta|Devolución"/>
     <Campo tipo="texto" etiqueta="¿Quién entrega?" name="entrega_nombre" condicion_movimiento_objeto="Recibir en caseta" obligatorio="true"/>
     <Campo tipo="texto" etiqueta="¿Quién recibe? (vigilante o destinatario)" name="recibe_nombre" obligatorio="true"/>
     <Campo tipo="si_no" etiqueta="¿Verificaste la identidad y relación del receptor con el destino?" name="receptor_verificado" condicion_movimiento_objeto="Entregar desde caseta|Devolución" obligatorio="true"/>
@@ -47,6 +51,12 @@
     <Aviso condicion_emergencia_activa="Sí" clase="warn"><p>Aplica el protocolo del coto. Registra servicio, ubicación conocida y hora sin retrasar la atención. Este registro no sustituye el protocolo acordado con administración.</p></Aviso>
     <Campo tipo="si_no" etiqueta="¿Conoces la ubicación exacta?" name="ubicacion_conocida" condicion_emergencia_activa="Sí" obligatorio="true"/>
     <Campo tipo="texto" etiqueta="Ubicación conocida / referencia disponible" name="ubicacion_aproximada" condicion_ubicacion_conocida="No" obligatorio="true"/>
+  </Grupo>
+  <Grupo nombre="Quién viene" condicion_ordinario="Sí" condicion_operacion="entrada|emergencia">
+    <Campo tipo="opcion" etiqueta="¿Quién viene?" name="tipo_persona" obligatorio="true">
+      <Opcion>Visita</Opcion><Opcion>Proveedor / trabajador</Opcion><Opcion>Repartidor / paquetería</Opcion><Opcion>Residente</Opcion><Opcion>Administración / personal del coto</Opcion><Opcion>Inmobiliaria / asesor / prospecto</Opcion><Opcion>Autoridad</Opcion><Opcion>Otro</Opcion>
+    </Campo>
+    <Campo tipo="texto" etiqueta="Describe el tipo de persona" name="tipo_persona_otro" condicion_tipo_persona="Otro" obligatorio="true"/>
   </Grupo>
   <Grupo nombre="Asunto" condicion_ordinario="Sí" condicion_operacion="entrada|llamada|emergencia">
     <Campo tipo="opcion" etiqueta="¿Cuál es el motivo?" name="asunto" obligatorio="true" invalida="autorizaciones.resultado documentos.verificado">
@@ -68,11 +78,8 @@
     <Campo tipo="texto" etiqueta="Detalle de ubicación (opcional)" name="detalle_destino" condicion_tipo_destino="!Domicilio"/>
     <Aviso condicion_tipo_destino="Todo este coto"><p>Este alcance cubre solo el coto seleccionado y requiere respaldo verificado de su administración.</p></Aviso>
   </Grupo>
-  <Grupo nombre="Quién viene" condicion_ordinario="Sí" condicion_operacion="entrada|emergencia">
-    <Campo tipo="opcion" etiqueta="¿Quién viene?" name="tipo_persona" obligatorio="true">
-      <Opcion>Visita</Opcion><Opcion>Proveedor / trabajador</Opcion><Opcion>Repartidor / paquetería</Opcion><Opcion>Residente</Opcion><Opcion>Administración / personal del coto</Opcion><Opcion>Inmobiliaria / asesor / prospecto</Opcion><Opcion>Autoridad</Opcion><Opcion>Otro</Opcion>
-    </Campo>
-    <Campo tipo="texto" etiqueta="Describe el tipo de persona" name="tipo_persona_otro" condicion_tipo_persona="Otro" obligatorio="true"/>
+  <Grupo nombre="Foto de entrada" condicion_operacion="entrada">
+    <Campo tipo="foto_entrada" etiqueta="Foto de entrada" name="foto_entrada"/>
   </Grupo>
   <Grupo nombre="Captura inicial" condicion_necesita_identificacion="Sí">
     <Campo tipo="captura" etiqueta="Identifica a la persona" name="captura_inicial" obligatorio="true" omitir_existente="personas.nombre"/>

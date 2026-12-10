@@ -13,7 +13,7 @@ h2{font-size:25px;line-height:1.25;margin:10px 0 18px}
 h3{font-size:16px;margin:0 0 10px}
 p{line-height:1.55}
 .muted{color:var(--muted)}
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .tile{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;text-align:left;min-height:100px;color:#173c39;display:flex;flex-direction:column;justify-content:center;gap:8px;overflow-wrap:anywhere;transition:background .15s,border-color .15s}
 .tile:hover{background:#edf6ef;border-color:var(--green)}
 .tile[aria-pressed=true]{background:#e6f2e9;border:2px solid var(--green);padding:19px}
@@ -57,6 +57,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .last-answer{font-size:14px;margin:5px 0 12px;color:#285449;overflow-wrap:anywhere}
 .question-state{width:fit-content;border-radius:8px;padding:4px 9px;margin:-7px 0 15px;background:#edf3ee;color:#284c3e;font-size:14px;font-weight:650}
 .capture-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.capture-methods .btn:only-child{grid-column:1 / -1}
 .capture-methods .btn{padding:12px 8px;min-height:58px;font-size:16px}
 .question .link{min-height:48px}
 .question .filters{border-top:1px solid var(--line);padding-top:16px;margin-top:20px}
@@ -89,13 +90,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .vehicle-zoom-region{max-height:63dvh;overflow:auto}
 .vehicle-zoom-region img{margin:0;max-height:none}
 .vehicle-actual-size .vehicle-zoom-region img{width:auto;max-width:none}
-@media(min-width:1100px){.question .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(min-width:1100px){.question .tiles:has(> .tile:nth-child(9)){grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:800px){.layout{grid-template-columns:1fr}
 .aside{max-height:none}
 .aside details{margin:0}
 .panel{padding:22px}
-.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tile{padding:16px;min-height:110px}
 .tile[aria-pressed=true]{padding:15px}
 .tile strong{font-size:16px}
@@ -203,8 +203,6 @@ body #shell {
 }
 #app:focus { outline: none; }
 .operation-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(10px, 1.8vw, 20px);
 }
 .operation-grid .tile {
@@ -301,12 +299,15 @@ body #shell {
 .qr-reader video { width: 100%; max-height: 32dvh; background: #15221e; border-radius: 12px; }
 .capture-modes {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
+.capture-modes .btn:last-child { grid-column: 1 / -1; }
 .capture-modes .btn { padding: 8px 4px; line-height: 1.2; }
 .capture-modes [aria-pressed="true"] { background: var(--green); color: white; box-shadow: inset 0 0 0 2px currentColor; }
 #qr-source #qr-camera, [data-capture-shutter] { width: 100%; margin-block: 8px; }
+#qr-source video:not([hidden]){display:block;margin-top:8px}
+[data-capture-review] h3{margin-block:12px 4px}
 [data-capture-preview] { display: block; max-width: 100%; max-height: 22dvh; margin-inline: auto; border-radius: 8px; }
 .qr-reader h2 { margin-top: 0; }
 .qr-reader h3 { margin-top: 20px; }
@@ -343,7 +344,6 @@ body #shell {
 #sitemap ul { padding: 0; margin: 0; list-style: none; }
 #shell > .settings:empty { display: none; }
 @media (max-width: 700px) {
-  .operation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operation-grid .tile { min-height: 150px; }
   .prototype { font-size: 11px; }
   #shell .caseta-title { display: grid; gap: 2px; }
@@ -367,7 +367,10 @@ body #shell {
 #app .wizard-dock{margin:0;flex:none;display:flex;align-items:center;gap:6px;padding:6px 0 max(6px,env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
 .wizard-dock .primary{order:1;flex:1}
 .wizard-dock .btn{padding:8px 12px}
-.chosen-homes{margin-top:8px}
+.chosen-homes{margin-block:8px}
+.chosen-homes h3{margin:0 0 4px;font-size:1rem}
+.chosen-home{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;margin-block:4px}
+.chosen-home .btn{min-width:86px;min-height:48px;flex:none}
 .qr-reader .qr-footer{position:sticky;bottom:0;background:white;padding-block:6px;z-index:2}
 @media(max-width:700px){
  #app:has(.wizard-dock){padding-inline:10px}
@@ -414,3 +417,28 @@ body #shell {
 .steps-dialog h2{margin:0;font-size:1.25rem}
 .steps-dialog .answer-rows{min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
 .steps-dialog footer .btn{width:100%}
+
+.visit-context{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.visit-context-data{display:grid;gap:2px;min-width:0;max-height:clamp(48px,15dvh,120px);overflow:auto;overflow-wrap:anywhere;line-height:1.2}
+.visit-context-data span{font-size:.85rem;color:var(--muted)}
+.visit-context>.btn{flex:none;padding:6px 14px}
+
+.records-view{max-width:56rem;margin-inline:auto}
+.records-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.records-heading h1{margin:0;font-size:clamp(1.35rem,3vw,1.9rem)}
+.record-navigation,.record-filters,.record-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.record-navigation .btn,.record-filters .btn,.record-actions .btn{padding:8px 12px;line-height:1.25}
+.records-layout{display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,2fr);gap:14px;margin-top:12px;align-items:start}
+.record-filters .btn[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+.record-results{display:grid;gap:10px}
+.record-card{display:grid;gap:8px;min-width:0;background:var(--surface);padding:14px;margin:0}
+.record-card header{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:6px 10px}
+.record-card h2{font-size:1.05rem;margin:0}
+.record-card p{margin:0}
+.record-card p,.record-details{color:var(--muted)}
+.record-actions .btn:only-child{grid-column:1 / -1}
+.record-card summary{cursor:pointer;min-height:44px;padding-block:10px}
+@media(max-width:700px){
+ .records-layout{grid-template-columns:minmax(0,1fr)}
+ .record-navigation{width:100%}
+}

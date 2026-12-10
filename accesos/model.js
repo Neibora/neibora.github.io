@@ -106,12 +106,12 @@ export const ruleOperators = {
   alcance_calle: d => !(d.destinos||[]).some(x=>x.tipo_destino==='Toda la calle') || streetWork(d),
   direcciones_validas: d => (d.destinos||[]).every(x=>cotOS.includes(x.coto) && (x.tipo_destino==='Domicilio'?houses[x.coto].some(h=>h.value===x.domicilio && (!x.calle||h.calle===x.calle)):x.tipo_destino==='Toda la calle'?streets[x.coto].includes(x.calle):true)),
   destinos_unicos: d => new Set((d.destinos || []).map(destinationKey)).size === (d.destinos || []).length,
-  referencias_validas: (d, db) => (d.operacion !== 'salida' || d.ingreso_id === 'sin_ingreso' || db.entries.some(x => x.id === d.ingreso_id && stillInside(x))) && (d.operacion !== 'objetos' || d.movimiento_objeto === 'Recibir en caseta' || db.objects.some(x => x.id === d.objeto_id && x.status === 'En resguardo')),
+  referencias_validas: (d, db) => (d.operacion !== 'salida' || d.ingreso_id === 'sin_ingreso' || db.entries.some(x => x.id === d.ingreso_id && stillInside(x))) && (d.operacion !== 'objetos' || receivesObject(d) || db.objects.some(x => x.id === d.objeto_id && x.status === 'En resguardo')),
   tag_disponible: (d, db) => d.entrega_tag !== 'Sí' || !!d.numero_tag && !!d.responsable_tag && !db.tags.some(t => t.number === d.numero_tag && t.status !== 'Devuelto'),
   identidad_verificada: d => !!d.personas?.length && d.personas.every(p => p.nombre && p.identificacion && p.identificacion !== 'No presenta' && p.identificacion_verificada === 'Sí' && (d.tipo_persona !== 'Residente' || p.relacion_residente && p.residente_verificado === 'Sí')),
   alcance_autorizado: d => allowedDestinations(d).length > 0 && (allowedDestinations(d).length === (d.destinos || []).length || d.alcance_limitado === true),
   formatos_muebles: (d, db) => derived(d, db).requiere_muebles !== 'Sí' || furnitureValid(d),
-  receptor_verificado: d => d.movimiento_objeto === 'Recibir en caseta' || d.receptor_verificado === 'Sí'
+  receptor_verificado: d => receivesObject(d) || d.receptor_verificado === 'Sí'
 };
 export function invalidateMovement(d) {
   for (const authorization of d.autorizaciones || []) {
@@ -139,9 +139,10 @@ export function recoverEntry(d, db, id) {
   const record = db.entries.find(x => x.id === id);
   if (record) for (const k of ['destinos','personas','documentos','autorizaciones','placas','medio_ingreso','descripcion_vehiculo','asunto','tipo_persona']) if (record.data[k] !== undefined) d[k] = clone(record.data[k]);
 }
+export const receivesObject = d => ['Recibir en caseta','Registrar objeto encontrado'].includes(d.movimiento_objeto);
 export function recoverObject(d, db, id) {
   const o = db.objects.find(x => x.id === id);
-  if (o) { d.objeto_recuperado=clone(o.data);d.destinos=clone(o.data.destinos); }
+  if (o) { d.objeto_recuperado=clone(o.data);d.destinos=clone(o.data.destinos || []); }
 }
 export function newDatabase() {
   const destination = {id:'demo-d1', coto:'Asturias',tipo_destino:'Domicilio',domicilio:'Asturias-12'};
@@ -198,12 +199,14 @@ export function commit(db, d, action, token) {
     // Hechos físicos no autorizan el movimiento especial.
     if(action==='hechos') db.drafts.push({id:uid(),data:clone(d),status:'Pendiente de autorización',created:time,kind:'incidencia_hechos'});
   } else if (action === 'objeto') {
-    status = d.movimiento_objeto==='Recibir en caseta'?'En resguardo':d.movimiento_objeto==='Devolución'?'Devuelto':'Entregado';
+    status = receivesObject(d)?'En resguardo':d.movimiento_objeto==='Devolución'?'Devuelto':'Entregado';
     if(status==='En resguardo') db.objects.push({id,data:clone(d),status,created:time});
     else {
       const object=db.objects.find(x=>x.id===d.objeto_id && x.status==='En resguardo');
       if(!object) throw Error('Objeto ya entregado o inexistente');
       object.status=status;object.receiver=d.recibe_nombre;object.updated=time;object.receptor_verificado=d.receptor_verificado;
+      if(d.foto_objeto)object.foto_entrega=clone(d.foto_objeto);
+      if(d.referencia_entrega)object.referencia_entrega=d.referencia_entrega;
     }
   } else if(action==='emergencia') {
     status='Atención registrada';

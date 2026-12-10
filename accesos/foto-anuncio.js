@@ -28,7 +28,7 @@ export async function clearSavedPhotos() {
   pending.clear();
 }
 export async function savePhoto(data) {
-  for (const id of new Set([photoOf(data)?.id,data.ficha_vehiculo?.foto?.id])) {
+  for (const id of new Set([photoOf(data)?.id,data.ficha_vehiculo?.foto?.id,data.foto_objeto?.id])) {
     const blob = pending.get(id);
     if (blob) await storage('readwrite', store => store.put(blob, id));
   }
@@ -59,8 +59,8 @@ export async function preparePhoto(file, categoria='foto_anuncio') {
   } finally { URL.revokeObjectURL(url); }
 }
 export function showPhotos(container) {
-  for (const image of container.querySelectorAll('img[data-announcement-photo], img[data-vehicle-photo]')) {
-    const id = image.dataset.announcementPhoto || image.dataset.vehiclePhoto;
+  for (const image of container.querySelectorAll('img[data-announcement-photo], img[data-vehicle-photo], img[data-object-photo]')) {
+    const id = image.dataset.announcementPhoto || image.dataset.vehiclePhoto || image.dataset.objectPhoto;
     photoBlob(id).then(blob => {
       if (!image.isConnected) return;
       if (!blob) throw Error('Foto fuera del almacenamiento local');
@@ -110,4 +110,23 @@ export async function takePhoto(host, {title='Foto para el anuncio'}={}) {
       status.textContent = error.name === 'NotAllowedError' ? 'Permite el uso de la cámara o cierra y elige una foto.' : 'La cámara no está disponible. Cierra y elige una foto.';
     });
   });
+}
+
+export async function photoBase64(blob){
+ if(blob.size>1125000){
+  const image=await createImageBitmap(blob);
+  try{
+   const scale=Math.min(1,900/Math.max(image.width,image.height));
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);
+   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+   blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.72));
+  }finally{image.close();}
+  if(!blob || blob.size>1125000)throw Error('Elige una foto más pequeña para continuar.');
+ }
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('No se pudo leer la foto.'));
+  reader.readAsDataURL(blob);
+ });
 }

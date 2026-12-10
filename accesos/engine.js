@@ -1,6 +1,6 @@
 import {condition, present, derived, uid, invalidateDestination, invalidateMovement, ruleOperators, groupProblem, peopleInGroup, sameOrExtendedName} from './model.js';
 import {isMotorized, syncVehicle} from './vehiculo.js';
-const types = new Set(['texto','numero','archivo','si_no','opcion','checklist','catalogo','referencia','captura','conteo_grupo']);
+const types = new Set(['texto','numero','archivo','si_no','opcion','checklist','catalogo','referencia','captura','conteo_grupo','foto_objeto','foto_entrada']);
 const actions = new Set(['pendiente','denegacion','entrada','salida','hechos','llamada','objeto','emergencia']);
 const catalogs = new Set(['calles','domicilios','ingresos','objetos','destinos','origenes','personas','personas_dentro','tags']);
 const derivedNames = new Set(['ordinario','necesita_destinos','necesita_identificacion','necesita_autorizacion','requiere_muebles','tenia_tag','vehiculo_dentro','nombres_dentro','grupo_dentro']);
