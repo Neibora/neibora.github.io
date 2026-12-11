@@ -1,9 +1,9 @@
 import * as M from './model.js';
-import * as E from './engine.js?v=caseta-continuar-35';
+import * as E from './engine.js?v=caseta-fotos-36';
 import {scenarios} from './examples.js';
 import * as W from './comunicaciones.js';
-import * as Photos from './foto-anuncio.js';
-import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-foto-21';
+import * as Photos from './foto-anuncio.js?v=caseta-fotos-36';
+import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-fotos-36';
 import * as Vehicle from './vehiculo.js';
 const app=document.querySelector('#app'), storageKey='neibora-accesos-demo-v2';
 let db, flow, draft, cursor=0, view='home', saved, filter='Todos', query='', error='', saveBusy=false, destinationMenu=null;
@@ -347,7 +347,7 @@ function counterFeedback() {
 function captureDefaults(data) {
   return {...data.captura_inicial, nombre:data.personas?.[0]?.nombre ?? data.nombre_aviso ?? data.captura_inicial?.nombre ?? '',
     identificacion:data.personas?.[0]?.identificacion || '', medio_ingreso:data.medio_ingreso || '',
-    placas:Vehicle.isMotorized(data.medio_ingreso) ? data.placas || '' : ''};
+    placas:Vehicle.isMotorized(data.medio_ingreso) ? data.placas || data.placa_detectada || '' : ''};
 }
 function question(step) {
   const f=step.field,name=f.getAttribute('name'),type=f.getAttribute('tipo'),value=step.local[name],options=catalog(step);
@@ -411,13 +411,39 @@ function entryPhotoControls(photo){
 function entryPhotoImage(photo){
   return photo?'<img class="announcement-photo" data-announcement-photo="'+esc(photo.id)+'" alt="Foto del anuncio de entrada">':'';
 }
-function entryPhotoStep(data){
+const photoIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="3.5"/></svg>';
+const galleryIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 17 4-4 3 3 4-5 5 6"/></svg>';
+function entryPhotoOptions(data){
   const photo=Photos.photoOf(data);
   const partial=W.policyFromFlow(flow).perfiles?.[data.tipo_persona]==='parcial';
-  const hint=partial?'Fotografía el paquete o la mercancía. Deja fuera la identificación y las placas.'
-    :'Fotografía la llegada o el vehículo. Deja fuera la identificación.';
-  return '<section data-entry-photo-step><p class="mini">'+hint+'</p>'+
-    entryPhotoImage(photo)+entryPhotoControls(photo)+'</section>';
+  const front=!partial && Vehicle.canShareFront(data)?data.ficha_vehiculo?.foto:null;
+  const options=[photo,...(data.fotos_entrada || []).toReversed()].filter(item=>item?.id && item.origen!=='ficha_vehiculo');
+  if(front)options.push({...front,categoria:'foto_anuncio',origen:'ficha_vehiculo'});
+  const unique=new Map(options.map(item=>[item.id,item]));
+  const selected=unique.get(photo?.id);
+  unique.delete(photo?.id);
+  return selected?[selected,...unique.values()]:[...unique.values()];
+}
+function entryPhotoStep(data,page=0){
+  const photo=Photos.photoOf(data),options=entryPhotoOptions(data),pageSize=2;
+  const pages=Math.max(1,Math.ceil(options.length/pageSize));
+  page=Math.max(0,Math.min(page,pages-1));
+  const cards=options.slice(page*pageSize,(page+1)*pageSize).map((item,index)=>{
+    const selected=item.id===photo?.id;
+    const label=item.origen==='ficha_vehiculo'?'Frente del vehículo':'Foto '+(page*pageSize+index+1);
+    return '<button type="button" class="entry-photo-card" data-entry-photo-select="'+esc(item.id)+'" aria-pressed="'+selected+'">'+
+      '<img data-announcement-photo="'+esc(item.id)+'" alt=""><span>'+label+(selected?' · ✓ Elegida':'')+'</span></button>';
+  }).join('');
+  const pager=pages>1?'<nav class="entry-photo-pages" aria-label="Fotos disponibles">'+
+    '<button class="btn" type="button" data-entry-photo-page="'+(page-1)+'" aria-label="Fotos anteriores" '+(page===0?'disabled':'')+'>‹</button>'+
+    '<span>'+(page+1)+' / '+pages+'</span><button class="btn" type="button" data-entry-photo-page="'+(page+1)+'" aria-label="Más fotos" '+(page===pages-1?'disabled':'')+'>›</button></nav>':'';
+  const partial=W.policyFromFlow(flow).perfiles?.[data.tipo_persona]==='parcial';
+  const hint=partial?'Fotografía el paquete. Deja fuera la identificación y las placas.':'Deja fuera la identificación.';
+  return '<section data-entry-photo-step><p class="mini">'+hint+'</p><div class="entry-photo-grid">'+cards+'</div>'+pager+
+    '<div class="entry-photo-grid"><button type="button" class="entry-photo-card entry-photo-new" data-photo-camera>'+photoIcon+'<span>Tomar foto</span></button>'+
+    '<label class="entry-photo-card entry-photo-new photo-file">'+galleryIcon+'<span>Elegir archivo</span><input type="file" data-photo-input accept="image/*"></label></div>'+
+    (photo?'<button type="button" class="entry-photo-clear" data-photo-remove>Quitar del anuncio</button>':'')+
+    '<p class="mini entry-photo-status" role="status" data-photo-status></p></section>';
 }
 function publicationPanel(posts,title){
   const post=posts[0];if(!post)return '';
@@ -469,7 +495,7 @@ async function captureObjectPhoto(load) {
     status.textContent='Leyendo la foto…';
     let value;
     if(kind==='plate'){
-      const {readVehiclePlate}=await import('./lectura-vehiculo.js');
+      const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-fotos-36');
       value=await readVehiclePlate(await Photos.photoBlob(owner.data.foto_objeto.id),{signal});
     }else{
       const {readIneName,recognizeLocally}=await import('./ine-ocr.js');
@@ -603,7 +629,16 @@ function hasRequestsForAllDestinations(data) {
     request.destinationId === dest.id && !['Cancelada','Invalidada por cambios','Vencida'].includes(request.status)));
 }
 
-let openingReader = false;
+let openingReader = false, deferredRead=null;
+function refreshDeferredRead(){
+  const control=app.querySelector('[data-act="qr-open"]');
+  const status=app.querySelector('[data-deferred-read]');
+  if(!control || !status)return;
+  const state=deferredRead?.status;
+  const spinner='<span class="photo-spinner" aria-hidden="true"></span> ';
+  control.innerHTML=state==='processing'?spinner+'Procesando foto':state==='ready'?'Revisar lectura':state==='unreadable'?'Revisar foto':'Cámara';
+  status.textContent=state==='unreadable'?'No se pudo leer. Captura los datos o toma otra foto.':deferredRead?.preview || '';
+}
 function captureValues(data, confirming=false) {
   const saved = captureDefaults(data);
   const name = app.querySelector('#capture-name');
@@ -619,13 +654,17 @@ function captureValues(data, confirming=false) {
     fuente:name.dataset.source || saved.fuente || 'manual'};
 }
 async function applyCameraCapture(owner, result, previous, activeStep, fromHome) {
-  const {name, vehicle, identityCaptured,address}=result;
-  if(!identityCaptured && !vehicle && !address)return;
-  const photo=vehicle?.blob && await Photos.preparePhoto(vehicle.blob,'frente_vehiculo');
+  const {name, vehicle, identityCaptured,address,plateWithoutMedium}=result;
+  if(!identityCaptured && !vehicle && !address && !plateWithoutMedium)return;
+  const photo=vehicle?.blob && Vehicle.isMotorized(vehicle.medium) && await Photos.preparePhoto(vehicle.blob,'frente_vehiculo');
   if (view !== 'wizard' || draft !== owner) return;
   const data = owner.data;
   const captureStep = {key:'captura_inicial', field:flow.querySelector('Campo[name="captura_inicial"]'), local:data};
   const next = {...previous};
+  if(plateWithoutMedium && !data.placas && data.placa_detectada!==plateWithoutMedium){
+    recordChange('placa_detectada',plateWithoutMedium,data.placa_detectada || null);
+    data.placa_detectada=plateWithoutMedium;
+  }
   if(identityCaptured){
     next.nombre=name || previous.nombre;
     next.identificacion=result.identification || previous.identificacion;
@@ -665,17 +704,17 @@ async function applyCameraCapture(owner, result, previous, activeStep, fromHome)
   error = '';
   render();
 }
-async function scanEntryPass(autoStart = false, fromHome = false, scope='registro') {
+async function scanEntryPass(autoStart = false, fromHome = false, scope='registro', entryPhoto) {
   if (openingReader || view !== 'wizard' || draft?.data.operacion !== 'entrada') return;
   openingReader = true;
   const editing = draft;
   const activeStep = current()[cursor].key;
+  let filledInBackground=false;
   try {
-    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js?v=caseta-sesion-33'), import('./qr-import.js')]);
-    if (view !== 'wizard' || editing !== draft || current()[cursor].key !== activeStep) return;
+    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js?v=caseta-fotos-36'), import('./qr-import.js?v=caseta-fotos-36')]);
+    if (view !== 'wizard' || editing !== draft || (!entryPhoto && current()[cursor].key !== activeStep)) return;
     const captured = captureValues(editing.data);
     if(!destinationMenu)capture(current()[cursor]);
-    const baseData=destinationMenu?{...editing.data,destinos:M.clone(destinationMenu.rows),destinos_confirmados:false}:editing.data;
     const previousName = captured.nombre;
     const previousPlate = captured.placas;
     function describe(data) {
@@ -688,13 +727,28 @@ async function scanEntryPass(autoStart = false, fromHome = false, scope='registr
       return {data,changes};
     }
     const accepted = await openPassReader(app.closest('main') || app, {
-      autoStart,scope,initialCapture:{name:previousName, plate:previousPlate, medium:captured.medio_ingreso,identificacion:captured.identificacion},
-      begin:pass => openPassDraft(flow, baseData, db, pass, editing.id),
+      autoStart,scope,initialPhoto:entryPhoto?.blob,initialCapture:{name:previousName, plate:previousPlate, medium:captured.medio_ingreso,identificacion:captured.identificacion},
+      begin:pass => {
+        const baseData=destinationMenu?{...editing.data,destinos:M.clone(destinationMenu.rows),destinos_confirmados:false}:editing.data;
+        return openPassDraft(flow, baseData, db, pass, editing.id);
+      },
+      onBackground(read){
+        if(view!=='wizard' || editing!==draft)return;
+        const firstBackground=read && !filledInBackground;
+        filledInBackground ||= Boolean(read);
+        deferredRead=read && {...read,owner:editing,photoId:entryPhoto?.id};
+        if(firstBackground && current()[cursor].key==='nombre_aviso' && !captureValues(editing.data).nombre){
+          cursor++;render();
+        }else refreshDeferredRead();
+      },
       describe
     });
     if (!accepted || view !== 'wizard' || draft !== editing) return;
     if (accepted.action === 'capture') {
-      await applyCameraCapture(editing,accepted,captured,activeStep,fromHome);
+      const openStep=current()[cursor];
+      const currentValues=filledInBackground?captureValues(editing.data):captured;
+      if(filledInBackground && !destinationMenu)capture(openStep);
+      await applyCameraCapture(editing,accepted,currentValues,filledInBackground?openStep.key:activeStep,fromHome && !filledInBackground);
       return;
     }
     recordChange('pase_qr', accepted.pase_qr, draft.data.pase_qr || null);
@@ -761,11 +815,11 @@ function visitContext(data){
   if(data.operacion!=='entrada')return '';
   const name=data.personas?.[0]?.nombre || 'Visita por identificar';
   const details=[data.tipo_persona,data.personas?.[0]?.empresa,data.asunto,data.personas?.[0]?.identificacion,
-    M.groupLabel(data.grupo),data.medio_ingreso,data.placas].filter(Boolean).join(' · ');
+    M.groupLabel(data.grupo),data.medio_ingreso,data.placas || (data.placa_detectada && 'Placa sugerida '+data.placa_detectada)].filter(Boolean).join(' · ');
   const destinations=(destinationMenu?.rows || data.destinos || []).map(M.destLabel).join(' · ');
   return '<section class="visit-context" aria-label="Datos de la visita"><div class="visit-context-data">'+
     '<strong data-visit-name>'+esc(name)+'</strong>'+(details?'<span>'+esc(details)+'</span>':'')+
-    (destinations?'<span>'+esc(destinations)+'</span>':'')+'</div>'+button('Cámara','qr-open',true)+'</section>';
+    (destinations?'<span>'+esc(destinations)+'</span>':'')+'<span data-deferred-read aria-live="polite"></span></div>'+button('Cámara','qr-open',true)+'</section>';
 }
 function wizard() {
   const list=current();cursor=Math.max(0,Math.min(cursor,list.length-1));const step=list[cursor];
@@ -1051,12 +1105,18 @@ function pageOptions(){
 }
 window.addEventListener('resize',()=>{if(view==='wizard')pageOptions();});
 function render(focus=true) {
+  if(deferredRead && (view!=='wizard' || draft!==deferredRead.owner)){
+    const reading=deferredRead;
+    deferredRead=null;
+    reading.cancel();
+  }
   const controls = document.querySelector('#page_controls');
   controls.innerHTML = view === 'home' ? demoTools() : '';
   controls.closest('footer').hidden = view !== 'home';
   app.innerHTML=view==='home'?home():view==='queue'?queueGrid():view==='list'?listPage():view==='saved'?savedPage()+publicationPanel(savedPosts(saved),liveEntry(saved)?'Anuncio de entrada':savedPosts(saved)[0]?.state==='pendiente_foto'?'WhatsApp pendiente · falta foto':'WhatsApp sin enviar · guardado en este navegador')+entryStatus(saved):wizard();
   Photos.showPhotos(app);
   refreshPlateReview();
+  refreshDeferredRead();
   if(view==='home')Photos.clearTemporaryPhotos();
   if(view==='wizard' && draft.data.operacion==='entrada' && app.querySelector('[data-question="nombre_aviso"]')){
     app.querySelector('.question').insertAdjacentHTML('beforeend','<div class="qr-entry-actions">'+button('Leer identificación','ine-read')+'</div>');
@@ -1312,6 +1372,20 @@ async function handleAction(event) {
     if(el.hasAttribute('data-photo-remove')){await editPhoto(el,null);return;}
     await editPhoto(el,()=>Photos.takePhoto(app.closest('main')||app));return;
   }
+  if(el.hasAttribute('data-entry-photo-select')){
+    const photo=entryPhotoOptions(draft.data).find(item=>item.id===el.dataset.entryPhotoSelect);
+    if(photo?.id!==Photos.photoOf(draft.data)?.id && photo)await editPhoto(el,null,photo);
+    return;
+  }
+  if(el.hasAttribute('data-entry-photo-page')){
+    if(changingPhoto)return;
+    const direction=el.getAttribute('aria-label');
+    el.closest('[data-entry-photo-step]').outerHTML=entryPhotoStep(draft.data,Number(el.dataset.entryPhotoPage));
+    const panel=app.querySelector('[data-entry-photo-step]');
+    Photos.showPhotos(panel);
+    (panel.querySelector('[aria-label="'+direction+'"]:not(:disabled)') || panel.querySelector('[data-entry-photo-select]'))?.focus({preventScroll:true});
+    return;
+  }
   if(el.dataset.act==='steps'){
     const key=current()[cursor]?.key;
     capture(current()[cursor]);
@@ -1335,7 +1409,11 @@ async function handleAction(event) {
     if(target>=0){cursor=target;error='';render();}
     return;
   }
-  if(el.dataset.act==='qr-open'){await scanEntryPass(true);return;}
+  if(el.dataset.act==='qr-open'){
+    if(deferredRead)deferredRead.resume();
+    else await scanEntryPass(true);
+    return;
+  }
   if(el.dataset.act==='menu-next'||el.dataset.act==='menu-cancel'){finishMenu(el.dataset.act==='menu-cancel');return;}
   if(destinationMenu && !el.hasAttribute('data-reply')){
     const s=destinationMenu.stack.at(-1);
@@ -1531,8 +1609,10 @@ app.addEventListener('change',event=>{
   }
   if(event.target.id==='capture-medium'){
     const fields=app.querySelector('[data-plate-fields]');
+    const plate=app.querySelector('#capture-plate');
     fields.hidden=!Vehicle.isMotorized(event.target.value);
-    if(fields.hidden)app.querySelector('#capture-plate').value='';
+    if(fields.hidden)plate.value='';
+    else if(!plate.value && draft.data.placa_detectada)plate.value=draft.data.placa_detectada;
     if(draft.data.captura_inicial || draft.data.ficha_vehiculo)capture(current()[cursor]);
     const slot=app.querySelector('[data-capture-vehicle]');
     if(slot){slot.innerHTML=captureVehicleEditor(event.target.value);Photos.showPhotos(slot);refreshPlateReview();}
@@ -1584,7 +1664,7 @@ async function startPlateReview(owner,photoId) {
   const state={owner,photoId,controller:new AbortController(),reading:true,value:'',status:'Leyendo las placas de la foto…'};
   plateReview=state;refreshPlateReview();
   try {
-    const {readVehiclePlate}=await import('./lectura-vehiculo.js');
+    const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-fotos-36');
     const blob=await Photos.photoBlob(photoId);
     const value=await readVehiclePlate(blob,{signal:state.controller.signal});
     state.value=value;
@@ -1650,18 +1730,25 @@ async function editVehicle(control,file) {
   }catch(e){if(status.isConnected)status.textContent=e.message;}
   finally{delete editor.dataset.busy;}
 }
-async function editPhoto(control, source) {
+async function editPhoto(control, source, selected) {
   if(changingPhoto || saveBusy || !['wizard','saved'].includes(view))return;
   changingPhoto=true;
   const owner=view==='saved'?saved:draft;
   const initialView=view;
   const panel=control.closest('.post-preview, [data-entry-photo-step]');
+  const isEntryPhoto=panel.hasAttribute('data-entry-photo-step');
   const status=panel.querySelector('[data-photo-status]');
   try{
     const file=source && await source();
     if(source && !file)return;
-    const photo=file && await Photos.preparePhoto(file);
-    if(initialView!==view || owner!==(view==='saved'?saved:draft) || !panel.isConnected)return;
+    if(!panel.isConnected)return;
+    if(file){
+      status.innerHTML='<span role="presentation" class="photo-spinner"></span> Procesando foto…';
+      panel.setAttribute('aria-busy','true');
+    }
+    const photo=selected || (file && await Photos.preparePhoto(file));
+    if(selected && !await Photos.photoBlob(selected.id))throw Error('Esta foto ya no está disponible.');
+    if(initialView!==view || owner!==(view==='saved'?saved:draft) || (!isEntryPhoto && !panel.isConnected))return;
     const media=(owner.data.evidencias_bitacora||[]).filter(item=>item.categoria!=='foto_anuncio');
     if(photo)media.push(photo);
     if(view==='saved'){
@@ -1683,9 +1770,28 @@ async function editPhoto(control, source) {
       localStorage.setItem(storageKey,JSON.stringify(next));db=next;saved=recorded;render();if(liveEntry(recorded))void notifyEntry(recorded);return;
     }
     const old=Photos.photoOf(owner.data);
+    if(isEntryPhoto){
+      const options=new Map((owner.data.fotos_entrada || []).map(item=>[item.id,item]));
+      for(const item of [old,photo]){
+        if(item && item.origen!=='ficha_vehiculo')options.set(item.id,item);
+      }
+      owner.data.fotos_entrada=[...options.values()];
+    }
     owner.data.evidencias_bitacora=media;
     recordChange('foto_anuncio',photo?.id||null,old?.id||null);
-    if(panel.hasAttribute('data-entry-photo-step'))panel.outerHTML=entryPhotoStep(owner.data);
+    if(isEntryPhoto){
+      const currentPanel=app.querySelector('[data-entry-photo-step]');
+      if(currentPanel)currentPanel.outerHTML=entryPhotoStep(owner.data);
+      if(deferredRead?.photoId && deferredRead.photoId!==photo?.id)deferredRead.cancel();
+      rememberCase();
+      if(file && photo && owner.data.operacion==='entrada' &&
+        (!owner.data.medio_ingreso || (Vehicle.isMotorized(owner.data.medio_ingreso) && !owner.data.placas))){
+        const blob=await Photos.photoBlob(photo.id);
+        if(blob && view==='wizard' && owner===draft && Photos.photoOf(owner.data)?.id===photo.id){
+          void scanEntryPass(false,false,'registro',{id:photo.id,blob});
+        }
+      }
+    }
     // Only redraw publication previews. Unsubmitted text in the current question survives.
     for(const preview of app.querySelectorAll('.post-preview')){
       const title=preview.querySelector('h3').textContent;
@@ -1696,9 +1802,9 @@ async function editPhoto(control, source) {
     Photos.showPhotos(app);
     const replacement=app.querySelector('[data-photo-status]');
     if(replacement)replacement.textContent=photo?'Foto incorporada al anuncio.':'Foto retirada.';
-    app.querySelector('[data-photo-camera]')?.focus({preventScroll:true});
+    (selected?app.querySelector('[data-entry-photo-select][aria-pressed=true]'):app.querySelector('[data-photo-camera]'))?.focus({preventScroll:true});
   }catch(e){if(status?.isConnected)status.textContent=e.message;}
-  finally{changingPhoto=false;}
+  finally{panel.removeAttribute('aria-busy');changingPhoto=false;}
 }
 try {
   if(location.origin==='https://neibora.com')await (await import('./google-session.js?v=caseta-sesion-33')).login(app);

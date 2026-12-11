@@ -1,26 +1,29 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-continuar-35';
+const cacheName = 'neibora-caseta-static-fotos-36';
 const site = self.location.origin;
 const canonical = new Map([
+  ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-fotos-36'],
+  ['/accesos/qr-import.js','/accesos/qr-import.js?v=caseta-fotos-36'],
+  ['/accesos/foto-anuncio.js','/accesos/foto-anuncio.js?v=caseta-fotos-36'],
   ['/accesos/', '/accesos/'],
   ['/accesos/index.html', '/accesos/'],
-  ['/accesos/engine.js','/accesos/engine.js?v=caseta-continuar-35'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-continuar-35'],
-  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-continuar-35'],
-  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-foto-21'],
-  ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-sesion-33'],
+  ['/accesos/engine.js','/accesos/engine.js?v=caseta-fotos-36'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-fotos-36'],
+  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-fotos-36'],
+  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-fotos-36'],
+  ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-fotos-36'],
   ['/accesos/google-session.js','/accesos/google-session.js?v=caseta-sesion-33'],
   ['/accesos/ine-ocr.js','/accesos/ine-ocr.js?v=caseta-cotejo-28'],
-  ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-sesion-33'],
-  ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-sesion-33'],
+  ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-fotos-36'],
+  ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-fotos-36'],
   ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-sesion-33'],
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);
 for (const file of [
   '/accesos/model.js', '/accesos/examples.js',
-  '/accesos/flujo.xml', '/accesos/foto-anuncio.js', '/accesos/qr-import.js', '/scanner/media.js',
-  '/accesos/ine-reader.js','/accesos/texto-visita.js','/accesos/vehiculo.js','/accesos/placas.js',
+  '/accesos/flujo.xml', '/scanner/media.js',
+  '/accesos/texto-visita.js','/accesos/vehiculo.js','/accesos/placas.js',
   '/accesos/pases.html','/accesos/pases-neibora.pdf','/accesos/pases-neibora.zip',
   '/scanner/vendor/jsQR.js', '/scanner/samples/visita.png', '/scanner/samples/reparto.png',
   ...['asturias','galicia','andalucia'].flatMap(coto=>['visita','reparto'].map(role=>'/scanner/samples/'+coto+'-'+role+'.png')),

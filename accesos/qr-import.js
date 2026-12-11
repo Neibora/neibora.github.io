@@ -1,5 +1,5 @@
 import {clone, destinationKey, houses, invalidateDestination, invalidateMovement, uid, sameOrExtendedName} from './model.js';
-import {prune} from './engine.js';
+import {prune} from './engine.js?v=caseta-fotos-36';
 import {demoPassContact, prepareRequests, syncRequests, policyFromFlow} from './comunicaciones.js';
 import {syncVehicle} from './vehiculo.js';
 
@@ -57,8 +57,9 @@ export function draftFromPass(flow, original, db, pass, edits = {}) {
   const differentVehicle = (d.medio_ingreso && d.medio_ingreso !== data.medium) || (d.placas && d.placas !== plate);
   const differentPhotoSubject = differentPerson || (d.tipo_persona && d.tipo_persona !== role) ||
     (d.medio_ingreso && d.medio_ingreso !== data.medium) || (d.placas && d.placas !== plate);
-  if (primary.nombre && differentPhotoSubject && d.evidencias_bitacora) {
-    d.evidencias_bitacora = d.evidencias_bitacora.filter(item => item.categoria !== 'foto_anuncio');
+  if (primary.nombre && differentPhotoSubject) {
+    if(d.evidencias_bitacora)d.evidencias_bitacora = d.evidencias_bitacora.filter(item => item.categoria !== 'foto_anuncio');
+    delete d.fotos_entrada;
   }
   if (differentPerson || differentVehicle || (primary.empresa && primary.empresa !== company) ||
       (d.tipo_persona && d.tipo_persona !== role) || (d.asunto && d.asunto !== purpose)) invalidateMovement(d);
@@ -78,6 +79,7 @@ export function draftFromPass(flow, original, db, pass, edits = {}) {
   }
   // The editable fields now supersede the earlier composite capture, if any.
   delete d.captura_inicial;
+  delete d.placa_detectada;
   d.tipo_persona = role;
   d.asunto = purpose;
   primary.nombre = name;

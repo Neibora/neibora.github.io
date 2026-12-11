@@ -179,6 +179,7 @@ export function setAnswer(flow,d,db,step,value) {
       }
       if(value.descripcion_vehiculo)d.descripcion_vehiculo=value.descripcion_vehiculo;
     }
+    if(value.medio_ingreso)delete d.placa_detectada;
   }
   if(step.collection==='autorizaciones') target.hora=new Date().toISOString();
   if(step.collection==='autorizaciones' && name!=='resultado' && target.resultado==='Autorizado') delete target.resultado;
@@ -188,6 +189,13 @@ export function setAnswer(flow,d,db,step,value) {
     for(const k of ['tipo_persona','asunto','personas','autorizaciones','documentos','entrega_tag','numero_tag','responsable_tag','medio_ingreso','placas','tiene_placas','descripcion_vehiculo','motivo_sin_placas','motivo_sin_tag']) delete d[k];
   }
   if(name==='ubicacion_conocida' && value==='No') delete d.destinos;
+  if(name==='medio_ingreso'){
+    if(isMotorized(value) && d.placa_detectada && !d.placas){
+      d.tiene_placas='Sí';
+      d.placas=d.placa_detectada;
+    }
+    delete d.placa_detectada;
+  }
   prune(flow,d,db);
   if(d.captura_inicial && ['medio_ingreso','tiene_placas','placas'].includes(name)) {
     d.captura_inicial.medio_ingreso=d.medio_ingreso || '';

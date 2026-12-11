@@ -28,7 +28,8 @@ export async function clearSavedPhotos() {
   pending.clear();
 }
 export async function savePhoto(data) {
-  for (const id of new Set([photoOf(data)?.id,data.ficha_vehiculo?.foto?.id,data.foto_objeto?.id])) {
+  for (const id of new Set([photoOf(data)?.id,data.ficha_vehiculo?.foto?.id,data.foto_objeto?.id,
+    ...(data.fotos_entrada || []).map(photo=>photo.id)])) {
     const blob = pending.get(id);
     if (blob) await storage('readwrite', store => store.put(blob, id));
   }
@@ -60,6 +61,7 @@ export async function preparePhoto(file, categoria='foto_anuncio') {
 }
 export function showPhotos(container) {
   for (const image of container.querySelectorAll('img[data-announcement-photo], img[data-vehicle-photo], img[data-object-photo]')) {
+    if(image.hasAttribute('src'))continue;
     const id = image.dataset.announcementPhoto || image.dataset.vehiclePhoto || image.dataset.objectPhoto;
     photoBlob(id).then(blob => {
       if (!image.isConnected) return;
@@ -79,13 +81,14 @@ export async function takePhoto(host, {title='Foto para el anuncio'}={}) {
   dialog.setAttribute('aria-labelledby', 'photo-title');
   dialog.innerHTML = `<h2 id="photo-title">Foto para el anuncio</h2>
     <video playsinline muted aria-label="Vista de la cámara"></video>
-    <p role="status" aria-live="polite">Abriendo la cámara…</p>
+    <p role="status" aria-live="polite"><span class="photo-spinner" aria-hidden="true" hidden></span><span data-camera-status>Abriendo la cámara…</span></p>
     <div class="photo-actions"><button class="btn" type="button" data-cancel>Cancelar</button>
     <button class="btn primary" type="button" data-shutter disabled>Tomar foto</button></div>`;
   dialog.querySelector('#photo-title').textContent=title;
   host.append(dialog);
   const video = dialog.querySelector('video');
-  const status = dialog.querySelector('[role=status]');
+  const status = dialog.querySelector('[data-camera-status]');
+  const spinner = dialog.querySelector('.photo-spinner');
   const shutter = dialog.querySelector('[data-shutter]');
   const camera = createScannerCamera(video, {onInterrupted() {
     shutter.disabled = true;
@@ -99,8 +102,10 @@ export async function takePhoto(host, {title='Foto para el anuncio'}={}) {
     dialog.querySelector('[data-cancel]').onclick = () => dialog.close();
     shutter.onclick = async () => {
       shutter.disabled = true;
+      spinner.hidden=false;
+      status.textContent='Procesando foto…';
       try { photo = await camera.snapshot(); if (dialog.open) dialog.close(); }
-      catch (error) { status.textContent = error.message; shutter.disabled = false; }
+      catch (error) { spinner.hidden=true;status.textContent = error.message; shutter.disabled = false; }
     };
     dialog.showModal();
     camera.start().then(() => {

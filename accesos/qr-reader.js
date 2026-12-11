@@ -1,6 +1,6 @@
 import {createScannerCamera, decodeImage} from '/scanner/media.js';
-import {identificationOptions, readIdentity} from './lectura-identificacion.js?v=caseta-sesion-33';
-import {readVehicle} from './lectura-vehiculo.js?v=caseta-sesion-33';
+import {identificationOptions, readIdentity} from './lectura-identificacion.js?v=caseta-fotos-36';
+import {readVehicle} from './lectura-vehiculo.js?v=caseta-fotos-36';
 import {normalizePlate,isMotorized} from './vehiculo.js';
 import {recognizeLocally} from './ine-ocr.js?v=caseta-cotejo-28';
 import {plateFromOcr} from './placas.js';
@@ -9,7 +9,7 @@ import {destLabel} from './model.js';
 import {readDemoPass} from '/scanner/demo-qr.js?v=caseta-placas-cotos-4';
 
 // The reader owns a candidate until the guard accepts the review.
-export function openPassReader(host, {begin, describe, autoStart = false, initialCapture = {}, scope = 'registro'}) {
+export function openPassReader(host, {begin, describe, onBackground, initialPhoto, autoStart = false, initialCapture = {}, scope = 'registro'}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'qr-reader';
   dialog.setAttribute('aria-labelledby', 'qr-title');
@@ -46,6 +46,7 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
       <button class="btn primary" data-qr-action="apply" type="button" hidden>${location.hostname.endsWith(".trycloudflare.com") ? "Continuar en demo" : "Continuar y solicitar autorización"}</button>
       <button class="btn" data-qr-action="retry" type="button" hidden>Leer otro pase</button>
       <button class="btn" data-qr-action="cancel" type="button">Cancelar</button>
+      <button type="button" class="btn primary" data-qr-background hidden>Seguir llenando</button>
       <button type="button" class="btn primary" data-capture-continue>Continuar sin foto</button>
     </div>`;
   host.append(dialog);
@@ -54,6 +55,14 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
   const message = find('#qr-status');
   const apply = find('[data-qr-action="apply"]');
   const retry = find('[data-qr-action="retry"]');
+  const backgroundButton=find('[data-qr-background]');
+  let background,processing=false,readingResult='';
+  const setProcessing=(active,result=null)=>{
+    processing=active;
+    readingResult=result;
+    backgroundButton.hidden=!(active && scope==='registro' && onBackground);
+    if(!active && background)onBackground({...background,status:readingResult?'ready':'unreadable',preview:readingResult});
+  };
   let pass = null;
   let session = null;
   let candidate = null;
@@ -89,6 +98,7 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
   }
   function resetRead() {
     stopCamera();
+    setProcessing(false);
     return ++sequence;
   }
   function resetReview() {
@@ -178,7 +188,7 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
     const attempt=++sequence;
     camera.pauseScan();
     photos.reset();
-    message.textContent='Leyendo archivo…';
+    message.innerHTML='<span class="photo-spinner" aria-hidden="true"></span> Procesando foto…';
     try{
       const blob=await load();
       if(attempt!==sequence)return;
@@ -189,9 +199,14 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
       if(raw?.startsWith('NBD1.'))await verify(raw,attempt);
       else {
         message.textContent='';
-        await photos.recognize(blob,isText?raw:null);
+        await recognizePhoto(blob,isText?raw:null,attempt);
       }
     }catch(error){showError(error,attempt);}
+  }
+  async function recognizePhoto(blob,text,attempt){
+    setProcessing(true);
+    const result=await photos.recognize(blob,text);
+    if(attempt===sequence)setProcessing(false,result);
   }
   function startScanning(){
     const attempt=sequence;
@@ -237,6 +252,7 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
     selectedDevice=device.value;
     localStorage.setItem(deviceKey,selectedDevice);
     resetRead();
+    photos.reset();
     void startCamera();
   };
   void listDevices().catch(()=>{});
@@ -249,10 +265,38 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
   retry.onclick = () => { resetRead(); resetReview(); };
   return new Promise(resolve => {
     let result = null;
-    const dismiss = () => {
+    function cleanup(){
+      background=null;
+      onBackground?.(null);
       resetRead();
-      if (dialog.open) dialog.close();
-    };
+      cancelSession();
+      camera.dispose();
+      photos.reset();
+      window.removeEventListener('pagehide', dismiss);
+      dialog.remove();
+      resolve(result);
+    }
+    function dismiss(){
+      background=null;
+      if(dialog.open)dialog.close();
+      else cleanup();
+    }
+    function continueInBackground(){
+      if(!processing || background)return;
+      stopCamera();
+      background={
+        resume(){
+          background=null;
+          onBackground(null);
+          dialog.showModal();
+          find('#qr-title').focus();
+        },
+        cancel:dismiss
+      };
+      if(dialog.open)dialog.close();
+      onBackground({...background,status:'processing'});
+    }
+    backgroundButton.onclick=continueInBackground;
     find('[data-qr-action="cancel"]').onclick = dismiss;
     find('[data-capture-continue]').onclick = () => {
       const capture = photos.result();
@@ -266,17 +310,14 @@ export function openPassReader(host, {begin, describe, autoStart = false, initia
         dismiss();
       } catch (err) { message.textContent = err.message; }
     };
-    dialog.addEventListener('close', () => {
-      sequence += 1;
-      cancelSession();
-      camera.dispose();
-      photos.reset();
-      window.removeEventListener('pagehide', dismiss);
-      dialog.remove();
-      resolve(result);
-    }, {once: true});
+    dialog.addEventListener('close',()=>{if(!background && !dialog.open)cleanup();});
     dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
     window.addEventListener('pagehide', dismiss);
+    if(initialPhoto){
+      void recognizePhoto(initialPhoto,null,++sequence);
+      continueInBackground();
+      return;
+    }
     dialog.showModal();
     find('#qr-title').focus();
     if (autoStart) startCamera();
@@ -304,7 +345,7 @@ const captureFields=`
       <input id="capture-front-plate" maxlength="30" autocomplete="off" data-capture-plate>
       <label for="capture-front-medium">Tipo de vehículo</label>
       <select id="capture-front-medium" data-capture-medium>
-        <option value="">Selecciona el tipo</option><option>Moto</option><option>Automóvil</option><option>Vehículo de carga</option>
+        <option value="">Selecciona el tipo</option><option>Bicicleta</option><option>Moto</option><option>Automóvil</option><option>Vehículo de carga</option>
       </select>
     </details>
   </section>`;
@@ -353,6 +394,7 @@ function createPhotoCapture(dialog,{initial,scope}){
         data.plateError || (!hasSuggestion && data.readError)
       ].filter(Boolean).join(' ');
     continueButton.textContent=hasSuggestion?'Usar datos y continuar':'Continuar';
+    return hasSuggestion?[data.name,data.medium,data.plate,data.address && destLabel(data.address)].filter(Boolean).join(' · ') || 'Identificación detectada':null;
   }
   async function recognize(image,text){
     reset();
@@ -360,35 +402,28 @@ function createPhotoCapture(dialog,{initial,scope}){
     pending=attempt;
     const {signal}=attempt;
     review.hidden=false;
-    status.textContent='Leyendo los datos…';
+    status.innerHTML='<span class="photo-spinner" aria-hidden="true"></span> Leyendo los datos…';
     continueButton.disabled=true;
     try{
       if(text!==null){
-        show({address:addressFromVisitText(text)},null);
-        return;
+        return show({address:addressFromVisitText(text)},null);
       }
       const readings=await Promise.allSettled([
         scope==='vehiculo'?null:readIdentity(image,{signal}),
         scope==='registro'?recognizeLocally(image,{signal,label:'los datos de la visita',
-          extract:({text,confidence,blocks})=>confidence>=65?{text,plate:plateFromOcr({text,confidence,blocks})}:null}):null
+          extract:({text,confidence,blocks})=>confidence>=65?{text,plate:plateFromOcr({text,confidence,blocks})}:null}):null,
+        scope==='identificacion'?null:readVehicle(image,{signal})
       ]);
       signal.throwIfAborted();
       const id=readings[0].value || {}, printed=readings[1].value || {};
       const address=id.type && !/\b(coto|destino)\b/i.test(printed.text || '')?null:addressFromVisitText(printed.text);
-      let vehicleRead={plate:printed.plate},plateError='',loginRequired=id.loginRequired;
-      if(!vehicleRead.plate && scope!=='identificacion'){
-        try{
-          vehicleRead=await readVehicle(image,{signal});
-        }catch(error){
-          signal.throwIfAborted();
-          if(error.status===401)loginRequired=true;
-          else plateError=error.message;
-        }
-      }
-      signal.throwIfAborted();
-      if(vehicleRead.plateUncertain)plateError='La placa no se distinguió con confianza. Puedes escribirla en Datos del vehículo.';
+      const vehicleRead=readings[2].value || {}, vehicleError=readings[2].reason;
+      const detectedPlate=printed.plate || vehicleRead.plate;
+      const loginRequired=id.loginRequired || vehicleError?.status===401;
+      const plateError=detectedPlate?'':vehicleError?.message || (vehicleRead.plateUncertain
+        ? 'La placa no se distinguió con confianza. Puedes escribirla en Datos del vehículo.' : '');
       if(loginRequired)retryImage=image;
-      show({...id,...vehicleRead,address,plateError,loginRequired},scope==='vehiculo'?image:null);
+      return show({...id,...vehicleRead,plate:detectedPlate,address,plateError,loginRequired},scope==='vehiculo'?image:null);
     }catch(error){if(!signal.aborted)status.textContent=error.message;}
     finally{if(pending===attempt){continueButton.disabled=false;pending=null;}}
   }
@@ -426,8 +461,11 @@ function createPhotoCapture(dialog,{initial,scope}){
     }
     if(addressCheck.checked && proposal.address)result.address=proposal.address;
     if(!vehicle.hidden && vehicle.open && (plate.value.trim() || medium.value)){
-      if(!medium.value){medium.focus();status.textContent='Selecciona el tipo de vehículo.';return null;}
-      try{result.vehicle={blob,medium:medium.value,plate:plate.value.trim()?normalizePlate(plate.value):''};}
+      try{
+        const value=plate.value.trim()?normalizePlate(plate.value):'';
+        if(medium.value)result.vehicle={blob,medium:medium.value,plate:isMotorized(medium.value)?value:''};
+        else if(value)result.plateWithoutMedium=value;
+      }
       catch(error){status.textContent=error.message;plate.focus();return null;}
     }
     return result;

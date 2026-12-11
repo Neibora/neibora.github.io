@@ -1,5 +1,5 @@
-import {takePhoto} from './foto-anuncio.js';
-import {identificationOptions, identificationTypes, readIdentity} from './lectura-identificacion.js';
+import {takePhoto} from './foto-anuncio.js?v=caseta-fotos-36';
+import {identificationOptions, identificationTypes, readIdentity} from './lectura-identificacion.js?v=caseta-fotos-36';
 
 export function openIneReader(host, existingName='', existingType='') {
   const dialog = document.createElement('dialog');

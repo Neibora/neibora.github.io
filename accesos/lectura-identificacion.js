@@ -1,4 +1,4 @@
-import {extractFromPhoto} from './lectura-vehiculo.js?v=caseta-sesion-33';
+import {extractFromPhoto} from './lectura-vehiculo.js?v=caseta-fotos-36';
 import {readIneName} from './ine-ocr.js?v=caseta-cotejo-28';
 
 export const identificationTypes=['INE','Licencia','Pasaporte','Credencial institucional','Otra'];
