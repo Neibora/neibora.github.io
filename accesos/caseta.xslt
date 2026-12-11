@@ -15,7 +15,7 @@
         <link rel="stylesheet" href="/accesos/main-fullscreen.css"/>
         <link rel="stylesheet" href="/accesos/styles.css?v=caseta-fotos-36"/>
         <script src="/accesos/main-fullscreen.js" defer="defer"></script>
-        <script type="module" src="/accesos/app.js?v=caseta-fotos-36"></script>
+        <script type="module" src="/accesos/app.js?v=caseta-llamadas-37"></script>
         <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/accesos/sw.js', {scope: '/accesos/', updateViaCache: 'none'}).catch(() => {}));</script>
       </head>
       <body><xsl:apply-templates select="ChecklistAccesos" mode="shell:widget"/></body>

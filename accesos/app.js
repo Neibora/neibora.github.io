@@ -12,7 +12,7 @@ const activeTransfers=new Set();
 const obsolete=r=>['Cancelada','Invalidada por cambios','Vencida'].includes(r.status);
 const liveEntry=e=>e?.action==='entrada' && e.data.operacion==='entrada' && !e.data.ensayo_local && flow?.querySelector('Comunicaciones')?.getAttribute('modo')==='real';
 const receiptText=row=>row?.delivered_at?'Entrega confirmada por WhatsApp':row?.sent_at || row?.publication_state==='sent'?'Enviado a WhatsApp':({
- pending:'En cola en Caseta',claimed:'En cola en Caseta',sending:'Enviando',unknown:'Envío sin confirmación',waiting_photo:'Falta la foto del anuncio',awaiting_photo:'Falta la foto del anuncio',cancelled:'Cancelado'
+ pending:'En cola en Caseta',claimed:'En cola en Caseta',sending:'Enviando',unknown:'Envío sin confirmación',send_unknown:'Envío sin confirmación',failed:'WhatsApp no pudo enviar',send_failed:'WhatsApp no pudo enviar',waiting_photo:'Falta la foto del anuncio',awaiting_photo:'Falta la foto del anuncio',cancelled:'Cancelado'
 }[row?.publication_state] || 'Recibido por Caseta');
 const openCaseKey='neibora-caseta-captura-activa';
 function rememberCase(){
@@ -59,6 +59,7 @@ function applyReply(owner,r,row){
  delete r.apiError;
  if(row.expires_at)r.expiresAt=row.expires_at;
  if(row.last_phone_outcome)r.phoneFollowUp={result:({approved:'Autorizado',denied:'No autorizado',no_answer:'No contesta'})[row.last_phone_outcome],time:row.phone_recorded_at,simulation:false};
+ if(row.decision==='approved' || row.decision==='denied')delete r.unconfirmedPhone;
  if(typeof row.caption==='string')r.text=row.caption;
  const prior=owner.data.autorizaciones?.find(a=>a.solicitud_id===r.id && a.simulation===false);
  const expected={approved:'Autorizado',denied:'No autorizado'}[row.decision];
@@ -82,8 +83,9 @@ function phoneBody(r,result){
 async function contactGroup(owner,r,poll=false){
  if(r.simulation!==false || obsolete(r))return;
  const key='request:'+r.serverId;
- if(activeTransfers.has(key))return;
+ if(activeTransfers.has(key) || (poll && activeTransfers.has('phone:'+r.id)))return;
  activeTransfers.add(key);
+ const phoneOperation=r.phoneOperation;
  const before=[r.status,r.delivery,r.apiError].join('|');
  try{
   const path='requests/'+r.serverId;
@@ -98,6 +100,7 @@ async function contactGroup(owner,r,poll=false){
   const currentRecord=owner.data.solicitudes_whatsapp?.find(row=>row.id===r.id);
   if(currentRecord)r=currentRecord;
   if(obsolete(r)){r.apiAccepted=true;return;}
+  if(poll && r.phoneOperation!==phoneOperation)return;
   reconcileReply(owner,r,response);
  }catch(e){if(activeRequest(owner,r))r.apiError=e.message;}
  finally{
@@ -247,8 +250,9 @@ function destinationBadge(destination, authorizations, detail = '') {
   const state = M.destinationState(destination, authorizations);
   const mark = state === 'Autorizado' ? '<span aria-hidden="true">✓</span> ' : '';
   const byMessage=state==='Autorizado' && authorizations?.some(a=>a.canal==='WhatsApp' && a.resultado==='Autorizado' && a.alcance?.includes(destination.id));
-  const note = detail && detail !== state ? ' · ' + esc(detail) : '';
-  return '<span class="badge" data-destination-id="' + esc(destination.id) + '" data-destination-state="' + esc(state) + '">' + mark + esc(byMessage?'Autorizado por mensaje':state) + note + '</span>';
+  const byPhone=state==='Autorizado' && authorizations?.some(a=>a.canal==='Llamada' && a.resultado==='Autorizado' && a.alcance?.includes(destination.id));
+  const note = detail && detail !== state && !(byPhone && detail==='Resuelta por llamada') ? ' · ' + esc(detail) : '';
+  return '<span class="badge" data-destination-id="' + esc(destination.id) + '" data-destination-state="' + esc(state) + '">' + mark + esc(byMessage?'Autorizado por mensaje':byPhone?'Autorizado por teléfono':state) + note + '</span>';
 }
 function liveSummary(d,compact=false) {
   if(d.objeto_recuperado)d={...d.objeto_recuperado,...d};
@@ -857,14 +861,15 @@ function callControls(destination,request){
     if(!request)return dial;
     const id=esc(request.id);
     const expanded = request.id === activeCallId;
-    const choices = ['Autorizado', 'No autorizado', 'No contesta'].map(result =>
-      `<button type="button" class="btn" data-call-id="${id}" data-call-result="${result}">${result}</button>`
+    const disabled=activeTransfers.has('phone:'+request.id)?'disabled':'';
+    const choices = [['Autorizado','Autorizado por teléfono'],['No autorizado','No autorizado'],['No contesta','No contesta']].map(([result,text]) =>
+      `<button type="button" class="btn" data-call-id="${id}" data-call-result="${result}" ${disabled}>${text}</button>`
     ).join('');
     return `
 
-      ${request.phoneFollowUp ? '<p>Última llamada · ' + esc(request.phoneFollowUp.result) + '</p>' : ''}
+      ${request.unconfirmedPhone ? '<p class="mini">Llamada anotada · '+esc(request.unconfirmedPhone.result)+' · pendiente de confirmación en Caseta</p>' : ''}
       ${dial}
-      <button type="button" class="btn" data-call-request="${id}" aria-expanded="${expanded}" aria-label="Registrar resultado de llamada a ${esc(label)}">Registrar resultado</button>
+      <button type="button" class="btn" data-call-request="${id}" aria-expanded="${expanded}" aria-label="Registrar llamada a ${esc(label)}">Registrar llamada</button>
       ${expanded ? `<div role="group" aria-label="Resultado de la llamada a ${esc(label)}"><p>¿Cuál fue el resultado de la llamada?</p>
         <div class="actions">${choices}<button type="button" class="btn" data-call-cancel>Cancelar llamada</button></div></div>` : ''}
     `;
@@ -896,7 +901,7 @@ function communicationsPanel(d) {
       ${current()[cursor]?.summary?'<details><summary>Solicitud de autorización</summary><pre>'+esc(request.text)+'</pre></details>':''}
       ${response?.resultado==='Autorizado' && destination && M.destinationState(destination,d.autorizaciones)==='Pendiente' ? '<p class="mini">Verifica el respaldo de administración para el alcance general.</p>' : ''}
       ${canReply ? '<p class="mini">Simular respuesta citando el mensaje</p><div class="actions">' + options.join('') + '</div>' : ''}
-      ${request.phoneFollowUp ? '<p>Resultado de llamada · ' + esc(request.phoneFollowUp.result) + '</p>' : ''}
+      ${request.phoneFollowUp?.result==='No contesta' ? '<p>Sin respuesta por teléfono</p>' : ''}
     </div>`;
   });
   for(const dest of pendingHomes.filter(dest=>!relevant.some(r=>!obsolete(r) && r.destinationId===dest.id))){
@@ -1469,21 +1474,34 @@ async function handleAction(event) {
     return;
   }
   if (el.hasAttribute('data-call-result')) {
+    const owner=draft,result=el.dataset.callResult;
+    const req=W.pendingCalls(owner.data).find(row=>row.id===el.dataset.callId);
+    if(!req)return;
+    const key='phone:'+req.id;
+    if(activeTransfers.has(key))return;
+    activeTransfers.add(key);
+    for(const control of el.closest('[role="group"]').querySelectorAll('[data-call-result]'))control.disabled=true;
     try {
-      el.disabled=true;
-      const owner=draft;
-      const req=owner.data.solicitudes_whatsapp.find(row=>row.id===el.dataset.callId);
-      if(req?.simulation===false){
-        const result=await W.casetaApi('requests/'+encodeURIComponent(req.serverId)+'/phone',phoneBody(req,el.dataset.callResult));
+      if(req.simulation===false){
+        if(!req.serverId)throw Error('Falta la solicitud de Caseta para confirmar la llamada.');
+        const response=await W.casetaApi('requests/'+encodeURIComponent(req.serverId)+'/phone',phoneBody(req,result));
         if(view!=='wizard' || owner!==draft)return;
-        reconcileReply(owner,req,result);
-        if(el.dataset.callResult==='No contesta')req.phoneFollowUp={result:'No contesta',time:M.now(),simulation:false};
-      }else W.phoneReply(owner.data, el.dataset.callId, el.dataset.callResult);
-      recordChange('llamada.seguimiento', {solicitud:el.dataset.callId, resultado:el.dataset.callResult}, null);
+        reconcileReply(owner,req,response);
+        if(result==='No contesta')req.phoneFollowUp={result,time:M.now(),simulation:false};
+        delete req.unconfirmedPhone;
+      }else W.phoneReply(owner.data,req.id,result);
+      recordChange('llamada.seguimiento', {solicitud:req.id, resultado:result}, null);
       activeCallId = null;
       cursor = current().length - 1;
       error = '';
-    } catch (err) { error = err.message; }
+    } catch (err) {
+      if(view!=='wizard' || owner!==draft)return;
+      if(req.simulation===false && W.pendingCalls(owner.data).includes(req)){
+        req.unconfirmedPhone={result,time:M.now()};
+        recordChange('llamada.pendiente', {solicitud:req.id, resultado:result}, null);
+      }
+      error=err.status===404?'Caseta aún no tiene esta solicitud. La llamada quedó anotada.':err.message;
+    } finally {activeTransfers.delete(key);}
     render(); return;
   }
   if(el.hasAttribute('data-evidence')){
