@@ -1,5 +1,5 @@
 import * as M from './model.js';
-import * as E from './engine.js?v=caseta-revision-34';
+import * as E from './engine.js?v=caseta-continuar-35';
 import {scenarios} from './examples.js';
 import * as W from './comunicaciones.js';
 import * as Photos from './foto-anuncio.js';
@@ -604,7 +604,7 @@ function hasRequestsForAllDestinations(data) {
 }
 
 let openingReader = false;
-function captureValues(data) {
+function captureValues(data, confirming=false) {
   const saved = captureDefaults(data);
   const name = app.querySelector('#capture-name');
   if (!name) {
@@ -612,9 +612,11 @@ function captureValues(data) {
     return saved;
   }
   const medium = app.querySelector('#capture-medium').value;
-  return {nombre:name.value.trim(), identificacion:app.querySelector('#capture-id').value,
-    medio_ingreso:medium, placas:Vehicle.isMotorized(medium) ? app.querySelector('#capture-plate').value.trim() : '',
-    revisado:app.querySelector('#capture-reviewed').checked, fuente:name.dataset.source || saved.fuente || 'manual'};
+  const fields={nombre:name.value.trim(), identificacion:app.querySelector('#capture-id').value,
+    medio_ingreso:medium, placas:Vehicle.isMotorized(medium) ? app.querySelector('#capture-plate').value.trim() : ''};
+  const unchanged=Object.keys(fields).every(key=>fields[key]===saved[key]);
+  return {...fields, revisado:Boolean(fields.nombre && (confirming || (unchanged && saved.revisado))),
+    fuente:name.dataset.source || saved.fuente || 'manual'};
 }
 async function applyCameraCapture(owner, result, previous, activeStep, fromHome) {
   const {name, vehicle, identityCaptured,address}=result;
@@ -630,7 +632,7 @@ async function applyCameraCapture(owner, result, previous, activeStep, fromHome)
     next.fuente=result.identitySource;
     next.revisado=false;
   }
-  if (vehicle) Object.assign(next,{medio_ingreso:vehicle.medium,placas:vehicle.plate});
+  if (vehicle) Object.assign(next,{medio_ingreso:vehicle.medium,placas:vehicle.plate,revisado:false});
   if(identityCaptured || vehicle)answer(captureStep,next);
   if(address){
     const rows=destinationMenu?.rows || data.destinos || [];
@@ -1071,8 +1073,6 @@ function render(focus=true) {
       if(next && !destinationMenu && draft.data.operacion==='entrada' && draft.data.solicitudes_whatsapp?.some(r=>!obsolete(r)))nav.insertAdjacentHTML('beforeend',button('Pausar','pause'));
       if(!destinationMenu && current()[cursor].field?.getAttribute('tipo')==='captura'){
         nav.prepend(question.querySelector('#error'));
-        const checked=captureDefaults(draft.data).revisado?'checked':'';
-        nav.insertAdjacentHTML('afterbegin','<label class="check dock-review"><input type="checkbox" id="capture-reviewed" '+checked+'>Revisé los datos para el anuncio.</label>');
       }
       nav.classList.add('wizard-dock');app.append(nav);updateSendWarning();pageOptions();fitWizardContent();
     }
@@ -1092,15 +1092,15 @@ function answer(step,value) {
     W.syncRequests(draft.data);
   }
 }
-function capture(step, confirmCount=false) {
+function capture(step, confirming=false) {
   if(!step?.field)return;
   if(step.field.getAttribute('tipo')==='conteo_grupo') {
     const counters = app.querySelector('[data-group-counters]');
-    if(!counters || !(confirmCount || counters.dataset.edited)) return;
+    if(!counters || !(confirming || counters.dataset.edited)) return;
     const value = counterValues();
     if(step.key==='grupo') {
       const data = draft.data;
-      if(!confirmCount || M.groupProblem({...data,grupo:value},false)) {
+      if(!confirming || M.groupProblem({...data,grupo:value},false)) {
         if(JSON.stringify(value) === JSON.stringify(data.grupo)) delete data.grupo_edicion;
         else data.grupo_edicion = value;
         return;
@@ -1111,7 +1111,7 @@ function capture(step, confirmCount=false) {
     return;
   }
   if(step.field.getAttribute('tipo')==='captura'){
-    if(app.querySelector('#capture-name'))answer(step,captureValues(draft.data));
+    if(app.querySelector('#capture-name'))answer(step,captureValues(draft.data,confirming));
     return;
   }
   const input=document.querySelector('#answer');
@@ -1136,6 +1136,7 @@ function advance(onContinue=true) {
   }
   const list=current(),index=list.findIndex(x=>x.key===step.key);
   cursor=nextQuestionIndex(list,index<0?Math.min(cursor,list.length-1):Math.min(index+1,list.length-1),step);
+  if(list[cursor]?.key!==step.key)dismissPlateReview();
   error='';
   if(draft.data.operacion==='entrada' && list[cursor].key==='destinos.manage' && !draft.data.destinos?.length){openDestinations();return;}
   render();

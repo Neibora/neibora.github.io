@@ -204,7 +204,7 @@ export function fieldError(step,options=[]) {
   if(f.getAttribute('tipo')==='conteo_grupo')return groupProblem(step.local, name==='grupo_salen');
   if(f.getAttribute('tipo')==='captura'){
     if(!value.nombre?.trim())return 'Escribe el nombre antes de continuar.';
-    if(value.revisado!==true)return 'Marca «Revisé los datos para el anuncio» para continuar.';
+    if(value.revisado!==true)return 'Pulsa Continuar para confirmar los datos.';
   }
   if(f.getAttribute('tipo')==='numero' && (!Number.isFinite(Number(value)) || Number(value)<Number(f.getAttribute('min')||0) || !Number.isInteger(Number(value)))) return 'Escribe un número entero válido.';
   if(options.length && ['catalogo','referencia','checklist'].includes(f.getAttribute('tipo'))) {
