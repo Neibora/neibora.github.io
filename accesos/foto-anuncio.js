@@ -117,15 +117,19 @@ export async function takePhoto(host, {title='Foto para el anuncio'}={}) {
   });
 }
 
-export async function photoBase64(blob){
+export async function photoBase64(blob,{vehicle=false}={}){
  if(blob.size>1125000){
   const image=await createImageBitmap(blob);
   try{
-   const scale=Math.min(1,900/Math.max(image.width,image.height));
    const canvas=document.createElement('canvas');
-   canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);
-   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-   blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.72));
+   const sizes=vehicle?[[2048,.9],[1920,.81],[1600,.8],[1280,.78],[900,.72]]:[[900,.72]];
+   for(const [limit,quality] of sizes){
+    const scale=Math.min(1,limit/Math.max(image.width,image.height));
+    canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+    if(blob && blob.size<=1125000)break;
+   }
   }finally{image.close();}
   if(!blob || blob.size>1125000)throw Error('Elige una foto más pequeña para continuar.');
  }

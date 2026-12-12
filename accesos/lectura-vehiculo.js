@@ -1,8 +1,8 @@
 import {casetaApi} from './comunicaciones.js?v=caseta-sesion-33';
-import {photoBase64} from './foto-anuncio.js?v=caseta-turno-38';
+import {photoBase64} from './foto-anuncio.js?v=caseta-placa-47';
 
 export async function extractFromPhoto(path,blob,{signal}={}){
-  const body={photoBase64:await photoBase64(blob)};
+  const body={photoBase64:await photoBase64(blob,{vehicle:path==='vehicle-extractions'})};
   const deadline=Date.now()+90000;
   while(Date.now()<deadline){
     signal?.throwIfAborted();
@@ -27,7 +27,9 @@ export async function readVehicle(blob,options){
     camion:'Vehículo de carga','camion de carga':'Vehículo de carga',truck:'Vehículo de carga',
     bicicleta:'Bicicleta',bicycle:'Bicicleta'
   })[type] || '';
-  return {plate,medium,plateUncertain:uncertain===true};
+  const partial=suggestion.plate_partial ?? result.plate_partial;
+  const platePartial=!plate && typeof partial==='string' && /^[A-Z0-9? -]{1,16}$/i.test(partial)?partial.trim().toUpperCase():'';
+  return {plate,medium,platePartial,plateUncertain:uncertain===true || !!platePartial};
 }
 
 export async function readVehiclePlate(blob,options){

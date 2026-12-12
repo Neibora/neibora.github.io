@@ -9,9 +9,17 @@ export function syncVehicle(d) {
   if (card && (!canPhotograph(d) || card.medio !== d.medio_ingreso ||
       (card.placas && plateKey(card.placas) !== plateKey(d.placas)))) {
     delete d.ficha_vehiculo;
+    delete d.color_vehiculo;
+    delete d.senas_vehiculo;
   } else if (card) {
     card.placas = d.placas || '';
+    // Migrate old drafts while retaining the photo's correlation to the original vehicle.
+    if(card.color!=null)d.color_vehiculo??=card.color;
+    if(card.fascia!=null)d.senas_vehiculo??=card.fascia;
+    delete card.color;
+    delete card.fascia;
   }
+  if(!canPhotograph(d)){delete d.color_vehiculo;delete d.senas_vehiculo;}
   if (d.evidencias_bitacora?.some(item => item.origen === 'ficha_vehiculo')) {
     d.evidencias_bitacora = d.evidencias_bitacora.filter(item => item.origen !== 'ficha_vehiculo' ||
       (canShareFront(d) && item.id === d.ficha_vehiculo?.foto?.id));
@@ -66,9 +74,11 @@ export function editor(d, escape, compact=false) {
   const card = d.ficha_vehiculo || {};
   const shared = card.foto?.id && d.evidencias_bitacora?.some(item => item.id === card.foto.id && item.origen === 'ficha_vehiculo');
   const details=compact ? '' : `
-    <label for="vehicle-color">Color (opcional)</label><input id="vehicle-color" maxlength="60" value="${escape(card.color)}" data-original="${escape(card.color)}">
-    <label for="vehicle-marks">Señas del frente o la fascia (opcional)</label><input id="vehicle-marks" maxlength="180" value="${escape(card.fascia)}" data-original="${escape(card.fascia)}">`;
-  return `<fieldset class="vehicle-card" data-vehicle-editor><legend>${compact ? 'Leer placas de la foto frontal' : 'Ficha interna del vehículo'}</legend>${details}
+    <div class="vehicle-fields">
+      <label>Color<input id="vehicle-color" maxlength="60" value="${escape(d.color_vehiculo??card.color)}" data-original="${escape(d.color_vehiculo??card.color)}"></label>
+      <label>Señas<input id="vehicle-marks" placeholder="Frente o fascia" maxlength="180" value="${escape(d.senas_vehiculo??card.fascia)}" data-original="${escape(d.senas_vehiculo??card.fascia)}"></label>
+    </div>`;
+  return `<div class="vehicle-card" data-vehicle-editor>${details}
     ${frontImage(card,escape)}
     <div data-plate-review></div>
     <div class="photo-actions">
@@ -77,7 +87,7 @@ export function editor(d, escape, compact=false) {
       ${card.foto ? '<button class="btn" type="button" data-read-plate>Leer placas de esta foto</button>' : ''}
       ${card.foto ? '<button type="button" class="btn" data-vehicle-remove>Quitar foto frontal</button>' : ''}
       ${card.foto && canShareFront(d) ? `<button type="button" class="btn" data-use-vehicle-photo ${shared ? 'disabled' : ''}>${shared ? 'Foto elegida para el anuncio' : 'Usar foto del vehículo en el anuncio'}</button>` : ''}
-    </div><p role="status" class="mini" data-vehicle-status></p></fieldset>`;
+    </div><p role="status" class="mini" data-vehicle-status></p></div>`;
 }
 
 export function comparison(entry, escape) {
@@ -85,7 +95,7 @@ export function comparison(entry, escape) {
   const d=entry.data, card=d.ficha_vehiculo;
   const rows = [
     ['Medio', d.medio_ingreso], ['Placas', d.placas || d.motivo_sin_placas || 'Sin placas registradas'],
-    ['Descripción', d.descripcion_vehiculo], ['Color', card?.color], ['Señas del frente', card?.fascia]
+    ['Descripción', d.descripcion_vehiculo], ['Color', d.color_vehiculo??card?.color], ['Señas del frente', d.senas_vehiculo??card?.fascia]
   ];
   return `<details class="vehicle-comparison" data-vehicle-compare="${escape(entry.id)}">
     <summary>Cotejar frente del vehículo</summary>${frontImage(card,escape) || '<p class="mini">Sin foto frontal registrada.</p>'}

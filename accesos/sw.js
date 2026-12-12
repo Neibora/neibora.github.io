@@ -1,23 +1,24 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-renovar-46';
+const cacheName = 'neibora-caseta-static-placa-47';
 const site = self.location.origin;
 const canonical = new Map([
+  ['/accesos/vehiculo.js','/accesos/vehiculo.js?v=caseta-placa-47'],
   ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-turno-38'],
   ['/accesos/qr-import.js','/accesos/qr-import.js?v=caseta-grupo-40'],
-  ['/accesos/foto-anuncio.js','/accesos/foto-anuncio.js?v=caseta-grupo-40'],
+  ['/accesos/foto-anuncio.js','/accesos/foto-anuncio.js?v=caseta-placa-47'],
   ['/accesos/', '/accesos/'],
   ['/accesos/index.html', '/accesos/'],
   ['/accesos/vencimiento.js','/accesos/vencimiento.js?v=1'],
   ['/accesos/engine.js','/accesos/engine.js?v=caseta-tag-45'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-renovar-46'],
-  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-renovar-46'],
-  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-tag-45'],
-  ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-grupo-40'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-placa-47'],
+  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-placa-47'],
+  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-placa-47'],
+  ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-placa-47'],
   ['/accesos/google-session.js','/accesos/google-session.js?v=caseta-pwa-41'],
   ['/accesos/ine-ocr.js','/accesos/ine-ocr.js?v=caseta-cotejo-28'],
   ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-turno-38'],
-  ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-turno-38'],
+  ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-placa-47'],
   ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-pwa-41'],
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);
@@ -26,7 +27,7 @@ for (const file of [
   '/accesos/integrantes.js','/accesos/autorizaciones.js','/accesos/retiros.js','/accesos/sincronizacion.js',
   '/accesos/model.js', '/accesos/examples.js',
   '/accesos/flujo.xml', '/scanner/media.js',
-  '/accesos/texto-visita.js','/accesos/vehiculo.js','/accesos/placas.js',
+  '/accesos/texto-visita.js','/accesos/placas.js',
   '/scanner/vendor/jsQR.js',
   '/accesos/main-fullscreen.js', '/accesos/main-fullscreen.css', '/assets/img/logo.png'
 ]) canonical.set(file, file);

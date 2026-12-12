@@ -1,6 +1,6 @@
 import {createScannerCamera, decodeImage} from '/scanner/media.js';
 import {identificationOptions, readIdentity} from './lectura-identificacion.js?v=caseta-turno-38';
-import {readVehicle} from './lectura-vehiculo.js?v=caseta-turno-38';
+import {readVehicle} from './lectura-vehiculo.js?v=caseta-placa-47';
 import {normalizePlate,isMotorized} from './vehiculo.js';
 import {recognizeLocally} from './ine-ocr.js?v=caseta-cotejo-28';
 import {plateFromOcr} from './placas.js';
@@ -358,15 +358,14 @@ const captureFields=`
     <label class="check" data-capture-address-label hidden>
       <input type="checkbox" data-capture-address><span></span>
     </label>
-    <details data-capture-vehicle hidden>
-      <summary>Datos del vehículo</summary>
+    <div data-capture-vehicle hidden>
       <label for="capture-front-plate">Placa</label>
       <input id="capture-front-plate" maxlength="30" autocomplete="off" data-capture-plate>
       <label for="capture-front-medium">Tipo de vehículo</label>
       <select id="capture-front-medium" data-capture-medium>
         <option value="">Selecciona el tipo</option><option>Bicicleta</option><option>Moto</option><option>Automóvil</option><option>Vehículo de carga</option>
       </select>
-    </details>
+    </div>
   </section>`;
 
 function createPhotoCapture(dialog,{initial,scope}){
@@ -398,8 +397,7 @@ function createPhotoCapture(dialog,{initial,scope}){
     plate.value=data.plate || '';
     medium.value=data.medium || (isMotorized(initial.medium)?initial.medium:'');
     identity.hidden=scope==='vehiculo' || !(data.name || data.type || scope==='identificacion');
-    vehicle.hidden=scope==='identificacion';
-    vehicle.open=!vehicle.hidden && Boolean(data.plate || data.medium || scope==='vehiculo');
+    vehicle.hidden=scope==='identificacion' || !(data.plate || data.platePartial || data.medium || scope==='vehiculo');
     find('label[for="capture-front-plate"]').textContent=data.plate?'Placa sugerida':'Placa (opcional)';
     addressLabel.hidden=scope!=='registro' || !data.address;
     addressCheck.checked=!addressLabel.hidden;
@@ -439,7 +437,7 @@ function createPhotoCapture(dialog,{initial,scope}){
       const vehicleRead=readings[2].value || {}, vehicleError=readings[2].reason;
       const detectedPlate=vehicleRead.plate || (!vehicleRead.plateUncertain && printed.plate) || '';
       const loginRequired=id.loginRequired || vehicleError?.status===401;
-      const plateError=detectedPlate?'':vehicleError?.message || (vehicleRead.plateUncertain
+      const plateError=detectedPlate?'':vehicleRead.platePartial?'Placa parcial · '+vehicleRead.platePartial+' · Completa la placa.':vehicleError?.message || (vehicleRead.plateUncertain
         ? 'La placa no se distinguió con confianza. Puedes escribirla en Datos del vehículo.' : '');
       if(loginRequired)retryImage=image;
       return show({...id,...vehicleRead,plate:detectedPlate,address,plateError,loginRequired},scope==='vehiculo'?image:null);
@@ -479,10 +477,11 @@ function createPhotoCapture(dialog,{initial,scope}){
       result.identitySource=result.name===proposal.name && proposal.source || 'manual';
     }
     if(addressCheck.checked && proposal.address)result.address=proposal.address;
-    if(!vehicle.hidden && vehicle.open && (plate.value.trim() || medium.value)){
+    if(proposal.platePartial && !plate.value.trim())result.platePartial=proposal.platePartial;
+    if(!vehicle.hidden && (plate.value.trim() || medium.value)){
       try{
         const value=plate.value.trim()?normalizePlate(plate.value):'';
-        if(medium.value)result.vehicle={blob,medium:medium.value,plate:isMotorized(medium.value)?value:''};
+        if(medium.value)Object.assign(result,{vehiclePhoto:blob,medium:medium.value,plate:isMotorized(medium.value)?value:''});
         else if(value)result.plateWithoutMedium=value;
       }
       catch(error){status.textContent=error.message;plate.focus();return null;}

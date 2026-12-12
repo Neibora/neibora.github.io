@@ -10,9 +10,9 @@ import * as M from './model.js';
 import * as E from './engine.js?v=caseta-tag-45';
 import {scenarios} from './examples.js';
 import * as W from './comunicaciones.js?v=caseta-pwa-41';
-import * as Photos from './foto-anuncio.js?v=caseta-grupo-40';
-import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-tag-45';
-import * as Vehicle from './vehiculo.js';
+import * as Photos from './foto-anuncio.js?v=caseta-placa-47';
+import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-placa-47';
+import * as Vehicle from './vehiculo.js?v=caseta-placa-47';
 const app=document.querySelector('#app'), storageKey='neibora-accesos-demo-v2';
 let db, flow, draft, cursor=0, view='home', saved, filter='Todos', query='', error='', saveBusy=false, destinationMenu=null;
 let activeCallId = null;
@@ -542,7 +542,11 @@ function captureDefaults(data) {
 }
 function question(step) {
   const f=step.field,name=f.getAttribute('name'),type=f.getAttribute('tipo'),value=step.local[name],options=catalog(step);
-  let html='<h2 id="question-title" tabindex="-1" data-question="'+name+'">'+esc(title(step))+'</h2>'+(notices(step)?'<button class="btn question-help" aria-label="Ayuda" data-act="help">?</button>':'')+answerBadge(step,draft.data,catalog);
+  let html='<h2 id="question-title" tabindex="-1" data-question="'+name+'">'+esc(name==='descripcion_vehiculo'?'Datos del vehículo':title(step))+'</h2>'+(notices(step)?'<button class="btn question-help" aria-label="Ayuda" data-act="help">?</button>':'')+answerBadge(step,draft.data,catalog);
+  if(name==='descripcion_vehiculo')return html+
+    '<div class="vehicle-fields"><label>Descripción<input id="answer" placeholder="Marca y modelo" value="'+esc(value)+'"></label>'+
+    '<label>Placas<input id="capture-plate" value="'+esc(draft.data.placas)+'"></label></div>'+
+    Vehicle.editor(draft.data,esc,false)+evidenceEditor(false);
   if(name==='identificacion_tag')return html+holderPanel(draft.data);
   if(name==='entrega_tag' && M.cannotLend(draft.data))return html+'<p>Sin préstamo · '+(draft.data.destinos?.some(x=>x.bloqueado||x.bloqueoServidor)?'Domicilio bloqueado':'Se requiere INE verificada')+'</p>';
   if(type==='fotos_salida')return html+evidenceEditor(true);
@@ -551,11 +555,11 @@ function question(step) {
   else if(type==='conteo_grupo') html += groupCounters(step, name);
   else if(type==='captura') {
     const c=captureDefaults(draft.data);
-    const choices = (field, selected) => [...flow.querySelectorAll('Campo[name="'+field+'"] > Opcion')]
+    const choices = (field, selected) => [...flow.querySelectorAll('Campo[name="'+field+'"] > Opcion')].filter(o=>field!=='identificacion'||o.textContent!=='No presenta')
       .map(o=>'<option '+(o.textContent===selected?'selected':'')+'>'+esc(o.textContent)+'</option>').join('');
 
     html+='<label for="capture-name">Nombre (puede ser parcial)</label><input id="capture-name" value="'+esc(c.nombre)+'" maxlength="120" autocomplete="off">';
-    html+='<label for="capture-id">Identificación presentada</label><select id="capture-id"><option value="">Selecciona la identificación</option>'+choices('identificacion',c.identificacion)+'</select>';
+    html+='<label for="capture-id">Identificación presentada</label><select id="capture-id"><option value="No presenta">Sin identificación</option>'+choices('identificacion',c.identificacion)+'</select>';
     html+='<label for="capture-medium">Medio de ingreso</label><select id="capture-medium"><option value="">Selecciona cómo ingresa</option>'+choices('medio_ingreso',c.medio_ingreso)+'</select>';
   } else if(['opcion','si_no','checklist','catalogo','referencia'].includes(type)) {
     const opts=type==='si_no'?[{value:'Sí',label:'Sí'},{value:'No',label:'No'}]:options;
@@ -572,7 +576,6 @@ function question(step) {
     if(type==='archivo') html+='<input id="answer" type="file" accept=".pdf,.png,.jpg,.jpeg"><p class="muted mini">Usa un archivo ficticio. Se conserva solo su nombre, tamaño y tipo; no se sube su contenido.</p>'+(value?'<div class="notice">Referencia guardada: '+esc(value.name)+'. Puedes continuar sin adjuntarla otra vez.</div>'+button('Quitar referencia','clear-file'):'');
     else html+='<input id="answer" type="'+(type==='numero'?'number':'text')+'" '+(type==='numero'?'min="'+esc(f.getAttribute('min')||0)+'" step="1"':'')+' value="'+esc(value)+'" autocomplete="off">';
   }
-  if(name==='descripcion_vehiculo')html+='<label for="capture-plate">Placas (opcional)</label><input id="capture-plate" value="'+esc(draft.data.placas)+'">'+Vehicle.editor(draft.data,esc,false)+evidenceEditor(false);
   if(['autorizaciones','documentos'].includes(step.collection))html+='<div class="actions">'+button('Continuar con respaldo pendiente','defer-backing')+'</div>';
   return html;
 }
@@ -697,7 +700,7 @@ async function captureObjectPhoto(load) {
     status.textContent='Leyendo la foto…';
     let value;
     if(kind==='plate'){
-      const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-turno-38');
+      const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-placa-47');
       value=await readVehiclePlate(await Photos.photoBlob(owner.data.foto_objeto.id),{signal});
     }else{
       const {readIneName,recognizeLocally}=await import('./ine-ocr.js');
@@ -857,20 +860,20 @@ function captureValues(data, confirming=false) {
     return saved;
   }
   const medium = app.querySelector('#capture-medium').value;
-  const fields={nombre:name.value.trim(), identificacion:app.querySelector('#capture-id').value,
+  const fields={nombre:name.value.trim(), identificacion:app.querySelector('#capture-id').value==='No presenta' && !confirming && !saved.identificacion && !app.querySelector('#capture-id').dataset.manual?'':app.querySelector('#capture-id').value,
     medio_ingreso:medium, placas:Vehicle.isMotorized(medium) ? (app.querySelector('#capture-plate')?.value.trim() ?? (medium===saved.medio_ingreso?saved.placas:data.placa_detectada || '')) : ''};
   const unchanged=Object.keys(fields).every(key=>fields[key]===saved[key]);
   return {...fields, revisado:Boolean(fields.nombre && (confirming || (unchanged && saved.revisado))),
     fuente:name.dataset.source || saved.fuente || 'manual'};
 }
 async function applyCameraCapture(owner, result, previous, activeStep, fromHome) {
-  const {name, vehicle, identityCaptured,address,plateWithoutMedium}=result;
-  owner.readNotice=result.unreadable?'Sin lectura · captura los datos o toma otra foto.':'';
-  if(!identityCaptured && !vehicle && !address && !plateWithoutMedium){
+  const {name, medium, identityCaptured,address,plateWithoutMedium}=result;
+  owner.readNotice=result.platePartial?'Placa parcial · '+result.platePartial+' · Completa la placa.':result.unreadable?'Sin lectura · captura los datos o toma otra foto.':'';
+  if(!identityCaptured && !medium && !address && !plateWithoutMedium){
     if(app.querySelector('[data-entry-photo-step]') && !result.entryPhoto)render(false);
     refreshDeferredRead();rememberCase();return;
   }
-  const photo=vehicle?.blob && Vehicle.isMotorized(vehicle.medium) && await Photos.preparePhoto(vehicle.blob,'frente_vehiculo');
+  const photo=result.vehiclePhoto && Vehicle.isMotorized(medium) && await Photos.preparePhoto(result.vehiclePhoto,'frente_vehiculo');
   if (view !== 'wizard' || draft !== owner) return;
   if(current()[cursor]?.key!==activeStep){
     activeStep=current()[cursor]?.key;
@@ -889,8 +892,8 @@ async function applyCameraCapture(owner, result, previous, activeStep, fromHome)
     next.fuente=result.identitySource;
     next.revisado=false;
   }
-  if (vehicle) Object.assign(next,{medio_ingreso:vehicle.medium,placas:vehicle.plate || (vehicle.medium===previous.medio_ingreso?previous.placas:''),revisado:false});
-  if(identityCaptured || vehicle)answer(captureStep,next);
+  if (medium) Object.assign(next,{medio_ingreso:medium,placas:result.plate || (medium===previous.medio_ingreso?previous.placas:''),revisado:false});
+  if(identityCaptured || medium)answer(captureStep,next);
   if(address){
     const rows=destinationMenu?.rows || data.destinos || [];
     const existing=rows.find(row=>M.destinationKey(row)===M.destinationKey(address));
@@ -942,11 +945,11 @@ async function scanEntryPass(autoStart = false, fromHome = false, scope='registr
   const activeStep = current()[cursor].key;
   let filledInBackground=false;
   try {
-    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js?v=caseta-grupo-40'), import('./qr-import.js?v=caseta-grupo-40')]);
+    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js?v=caseta-placa-47'), import('./qr-import.js?v=caseta-grupo-40')]);
     if (view !== 'wizard' || editing !== draft || (!entryPhoto && current()[cursor].key !== activeStep)) return;
     const captured = captureValues(editing.data);
     if(!destinationMenu)capture(current()[cursor]);
-    editing.readNotice='';delete editing.partial;
+    editing.readNotice='';delete editing.partial;delete editing.manualIdentity;
     const initialDestinations=JSON.stringify(destinationMenu?.rows||editing.data.destinos||[]);
     const previousName = captured.nombre;
     const previousPlate = captured.placas;
@@ -974,7 +977,7 @@ async function scanEntryPass(autoStart = false, fromHome = false, scope='registr
         if(slot)slot.textContent=[v.name,v.type,v.medium,v.plate].filter(Boolean).join(' · ');
         for(const [id,key,value] of [['capture-id','identificacion',part.type],['capture-medium','medio_ingreso',part.medium],['capture-name','nombre',part.name],['capture-plate','placas',part.plate]]){
           const control=app.querySelector('#'+id);
-          if(control && !control.value && document.activeElement!==control && value)control.value=value;
+          if(control && (!control.value || id==='capture-id' && control.value==='No presenta' && !control.dataset.manual) && document.activeElement!==control && value)control.value=value;
         }
       },
       onBackground(read){
@@ -996,9 +999,9 @@ async function scanEntryPass(autoStart = false, fromHome = false, scope='registr
       accepted.entryPhoto=!!entryPhoto;
       if(filledInBackground){
         if(currentValues.nombre && currentValues.nombre!==captured.nombre)accepted.name=currentValues.nombre;
-        if(currentValues.identificacion && currentValues.identificacion!==captured.identificacion)accepted.identification=currentValues.identificacion;
-        if(accepted.vehicle && currentValues.medio_ingreso && currentValues.medio_ingreso!==captured.medio_ingreso)accepted.vehicle.medium=currentValues.medio_ingreso;
-        if(accepted.vehicle && currentValues.placas && currentValues.placas!==captured.placas)accepted.vehicle.plate=currentValues.placas;
+        if(currentValues.identificacion && currentValues.identificacion!==captured.identificacion && (currentValues.identificacion!=='No presenta'||editing.manualIdentity))accepted.identification=currentValues.identificacion;
+        if(accepted.medium && currentValues.medio_ingreso && currentValues.medio_ingreso!==captured.medio_ingreso)accepted.medium=currentValues.medio_ingreso;
+        if(accepted.medium && currentValues.placas && currentValues.placas!==captured.placas)accepted.plate=currentValues.placas;
         if(JSON.stringify(destinationMenu?.rows||editing.data.destinos||[])!==initialDestinations)delete accepted.address;
       }
       delete editing.partial;
@@ -1068,7 +1071,7 @@ function finishMenu(cancel=false) {
 function visitContext(data){
   if(data.operacion!=='entrada')return '';
   const name=data.personas?.[0]?.nombre || 'Visita por identificar';
-  const details=[data.tipo_persona,data.personas?.[0]?.empresa,data.asunto,data.personas?.[0]?.identificacion,
+  const details=[data.tipo_persona,data.personas?.[0]?.empresa,data.asunto,data.personas?.[0]?.identificacion==='No presenta'?'Sin identificación':data.personas?.[0]?.identificacion,
     M.groupLabel(data.grupo),data.medio_ingreso,data.placas || (data.placa_detectada && 'Placa sugerida '+data.placa_detectada)].filter(Boolean).join(' · ');
   const destinations=destinationMenu?'':homeRows(data);
   return '<section class="visit-context" aria-label="Datos de la visita"><div class="visit-context-data">'+
@@ -1183,7 +1186,7 @@ function entryTitle(record) {
 }
 function listRecords() {
   const records=[
-    ...db.entries.map(e=>({id:e.id,category:M.stillInside(e)?'Personas dentro':'Historial',title:entryTitle(e),searchNames:[...e.data.personas,...e.data.integrantes||[]].map(p=>p.nombre).join(' '),details:[...(e.vehicleInside ? [e.data.placas,e.data.ficha_vehiculo?.color,e.data.ficha_vehiculo?.fascia,e.data.descripcion_vehiculo] : []),e.data.destinos?.map(M.destLabel).join('; '),db.tags.find(t=>t.entryId===e.id&&t.status!=='Devuelto')?.number].filter(Boolean).join(' · '),status:e.status,kind:'entry',source:e})),
+    ...db.entries.map(e=>({id:e.id,category:M.stillInside(e)?'Personas dentro':'Historial',title:entryTitle(e),searchNames:[...e.data.personas,...e.data.integrantes||[]].map(p=>p.nombre).join(' '),details:[...(e.vehicleInside ? [e.data.placas,e.data.color_vehiculo??e.data.ficha_vehiculo?.color,e.data.senas_vehiculo??e.data.ficha_vehiculo?.fascia,e.data.descripcion_vehiculo] : []),e.data.destinos?.map(M.destLabel).join('; '),db.tags.find(t=>t.entryId===e.id&&t.status!=='Devuelto')?.number].filter(Boolean).join(' · '),status:e.status,kind:'entry',source:e})),
     ...Object.entries(db.remotePresence||{}).filter(([,e])=>e.account===guardName()).map(([id,e])=>({id,category:'Personas dentro',title:e.name,details:[e.plate,e.homes].filter(Boolean).join(' · '),status:e.status+' · Caseta',kind:'remote',source:e})),
     ...db.drafts.filter(e=>!e.remoteCase||e.user===guardName()).map(e=>({id:e.id,category:e.status==='Borrador'?'Borradores':['Denegado','Entrada registrada'].includes(e.status)?'Historial':'Accesos pendientes',title:e.data.personas?.map(p=>p.nombre).join(', ')||e.data.contacto_referencia||'Caso '+e.data.operacion,details:[e.data.placas,e.data.destinos?.map(M.destLabel).join('; ')].filter(Boolean).join(' · '),status:e.status,kind:e.linkedEntryId?'closed':'draft',source:e})),
     ...db.objects.map(e=>({id:e.id,category:e.status==='En resguardo'?'Objetos en resguardo':'Historial',title:e.data.tipo_objeto+' · '+e.data.descripcion_objeto,details:[e.data.referencia_objeto,e.data.lugar_hallazgo,e.data.titular_objeto,e.referencia_entrega,e.data.destinos?.map(M.destLabel).join('; ')].filter(Boolean).join(' · '),status:e.status,kind:'object',source:e})),
@@ -2034,8 +2037,8 @@ app.addEventListener('input',event=>{
   const input=event.target;
   if(input.hasAttribute('data-count')) {counterFeedback();return;}
   if(input.id==='vehicle-color' || input.id==='vehicle-marks'){
-    const card=Vehicle.vehicleCard(draft.data);
-    card[input.id==='vehicle-color'?'color':'fascia']=input.value.trim();
+    Vehicle.vehicleCard(draft.data);
+    draft.data[input.id==='vehicle-color'?'color_vehiculo':'senas_vehiculo']=input.value.trim();
     return;
   }
   if(view==='wizard' && (input.id==='answer' || input.id.startsWith('capture-'))){
@@ -2092,12 +2095,13 @@ app.addEventListener('change',event=>{
     if(file)void captureObjectPhoto(()=>file);
     return;
   }
+  if(event.target.id==='capture-id'){event.target.dataset.manual='1';draft.manualIdentity=true;}
   if(event.target.id==='capture-medium'){
     capture(current()[cursor]);
   }
   if(event.target.id==='vehicle-color' || event.target.id==='vehicle-marks'){
     const input=event.target,value=input.value.trim(),previous=input.dataset.original;
-    if(value!==previous)recordChange('ficha_vehiculo.'+(input.id==='vehicle-color'?'color':'fascia'),value,previous);
+    if(value!==previous)recordChange(input.id==='vehicle-color'?'color_vehiculo':'senas_vehiculo',value,previous);
     input.dataset.original=value;
     return;
   }
@@ -2137,11 +2141,11 @@ async function startPlateReview(owner,photoId) {
   const state={owner,photoId,controller:new AbortController(),reading:true,value:'',status:'Leyendo las placas de la foto…'};
   plateReview=state;refreshPlateReview();
   try {
-    const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-turno-38');
+    const {readVehicle}=await import('./lectura-vehiculo.js?v=caseta-placa-47');
     const blob=await Photos.photoBlob(photoId);
-    const value=await readVehiclePlate(blob,{signal:state.controller.signal});
+    const {plate:value,platePartial}=await readVehicle(blob,{signal:state.controller.signal});
     state.value=value;
-    state.status=value?'Lectura propuesta. Compárala con la foto antes de usarla.':'No se distinguió una placa con claridad. Puedes escribirla o tomar otra foto.';
+    state.status=platePartial?'Placa parcial · '+platePartial+' · Completa la placa.':value?'Lectura propuesta. Compárala con la foto antes de usarla.':'No se distinguió una placa con claridad. Puedes escribirla o tomar otra foto.';
   } catch(e) {
     state.status=e.message+' Puedes escribir la placa o tomar otra foto.';
   } finally {
@@ -2514,6 +2518,11 @@ function pickFields(source,keys){
 function sharedForm(d,homes){
   // Whitelist business fields. Never copy credentials, photo references, documents or grants.
   const form=pickFields(d,'tipo_persona detalle_tipo asunto detalle_asunto movimiento_muebles movimiento_vehiculo trabajo_servicio medio_ingreso placas tiene_placas descripcion_vehiculo entrega_tag numero_tag responsable_tag conductor motivo_sin_tag');
+  if(Vehicle.isMotorized(form.medio_ingreso)){
+    const color=d.color_vehiculo??d.ficha_vehiculo?.color,marks=d.senas_vehiculo??d.ficha_vehiculo?.fascia;
+    if(typeof color==='string')form.color_vehiculo=color.slice(0,60);
+    if(typeof marks==='string')form.senas_vehiculo=marks.slice(0,180);
+  }
   for(const field of ['equipoOrigen','equipoActual']){
     const value=d[field];
     if(validId(value?.id)&&typeof value.nombre==='string')form[field]={id:value.id,nombre:value.nombre.slice(0,48)};

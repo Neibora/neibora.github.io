@@ -15,7 +15,7 @@ function answerFor(step, data, catalog) {
   if(field.getAttribute('tipo')==='foto_entrada')return data.evidencias_bitacora?.some(item=>item.categoria==='foto_anuncio')?'Foto lista':'';
   if(field.getAttribute('name')==='grupo' && data.grupo_edicion)return '';
   const value=step.local[field.getAttribute('name')];
-  if(field.getAttribute('name')==='descripcion_vehiculo')return [data.placas,value,data.ficha_vehiculo?.color,data.ficha_vehiculo?.fascia].filter(Boolean).join(' · ');
+  if(field.getAttribute('name')==='descripcion_vehiculo')return [data.placas,value,data.color_vehiculo??data.ficha_vehiculo?.color,data.senas_vehiculo??data.ficha_vehiculo?.fascia].filter(Boolean).join(' · ');
   if(field.getAttribute('tipo')==='fotos_salida')return value?.map(item=>item.categoria).join(', ')||'';
   if(!present(value) || fieldError(step))return '';
   if(typeof value==='object' && !Array.isArray(value)){
