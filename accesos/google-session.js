@@ -93,7 +93,11 @@ export async function login(host,{force=false,signal}={}){
         retry.onclick=showGoogle;
       }
     }
-    if(session)void check();
+    if(!navigator.onLine){
+      status.textContent='Sin conexión. Conéctate para validar tu sesión y recuperar el borrador.';
+      const resume=()=>{if(!signal?.aborted && status.isConnected)session?void check():void showGoogle();};
+      window.addEventListener('online',resume,{once:true,signal});
+    }else if(session)void check();
     else{status.textContent='Cargando Google…';void showGoogle();}
   }).finally(()=>signal?.removeEventListener('abort',abort));
 }

@@ -427,7 +427,7 @@ export async function casetaApi(path, body, {signal, acceptPending=false, method
  const session=globalThis.xover?.session;
  let username=session?.user_login, token=session?.id_token;
  if(['https://neibora.com','https://neibora.panax.io'].includes(location.origin)){
-  const google=(await import('./google-session.js?v=caseta-sesion-33')).googleSession();
+  const google=(await import('./google-session.js?v=caseta-pwa-41')).googleSession();
   if(google){username=google.username;token=google.token;}
  }
  if(!username || !token){

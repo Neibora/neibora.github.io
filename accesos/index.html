@@ -5,8 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Registro de caseta · Neibora</title>
 <link rel="stylesheet" href="/accesos/main-fullscreen.css">
-<link rel="stylesheet" href="/accesos/styles.css?v=caseta-grupo-40">
-<script src="/accesos/main-fullscreen.js" defer></script><script type="module" src="/accesos/app.js?v=caseta-grupo-40"></script><script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/accesos/sw.js', {scope: '/accesos/', updateViaCache: 'none'}).catch(() => {}));</script>
+<link rel="stylesheet" href="/accesos/styles.css?v=caseta-pwa-41">
+<script src="/accesos/main-fullscreen.js" defer></script><script type="module" src="/accesos/app.js?v=caseta-pwa-41"></script><meta name="theme-color" content="#155e53">
+<meta name="apple-mobile-web-app-title" content="Caseta">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/accesos/manifest.json">
+<link rel="icon" href="/accesos/caseta-192.png">
+<link rel="apple-touch-icon" href="/accesos/caseta-180.png">
+<script type="module" src="/accesos/pwa.js"></script>
 </head>
 <body><section class="wrapper sitemap_collapsed" id="shell"><style>
 				
@@ -38,30 +44,11 @@
 			</style>
 <style>
 				
-				body {
-					overflow-y: hidden;
-				}
-				
-				#shell {
-				    display: flex;
-                    flex-direction: column;
-                    height: 100vh !important;
-	            }
-				
-				#shell > main { 
-					/*padding-bottom: var(--padding-bottom, var(--footer-height));*/
-					overflow-y: scroll;
-					width: 100vw;
-					flex: 1;
-					
-				}
-				
 				#shell > header h1 {
 					color: var(--color-title-header);
 					margin-bottom: 0;
 					margin-left: 1.5rem;
 					text-align: center;
-                    position: fixed;
 				}
 				
 				#shell > footer {
@@ -132,12 +119,13 @@
 				
 			</style>
 <header class="caseta-title"><h1 tabindex="-1">Registro de caseta</h1>
-<span class="prototype">Demo · Datos ficticios</span></header><nav class="navbar navbar-expand navbar-light" style="padding:.6rem 1.25rem; position: sticky;"><button type="button" class="menu_toggle" aria-label="Abrir navegación" aria-controls="sitemap" aria-expanded="false" title="Abrir navegación">
+<span class="prototype" role="status">Demo · Datos ficticios</span></header><nav class="navbar navbar-expand navbar-light" style="padding:.6rem 1.25rem;"><button type="button" class="menu_toggle" aria-label="Abrir navegación" aria-controls="sitemap" aria-expanded="false" title="Abrir navegación">
 					☰
 				</button><div class="navbar-collapse collapse">
 <div><a href="/" title="Ir a la página principal"><img id="logo" class="logo" src="/assets/img/logo.png" alt="Neibora" width="40" height="42"></a></div>
 <div class="anteanter_section search"></div>
 </div>
 <button type="button" data-shell-fullscreen="" aria-label="Pantalla completa" title="Pantalla completa" aria-description="Sal con Esc o Atrás en el navegador."><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"></path></svg></button></nav><main><div id="app" tabindex="-1"><p role="status">Cargando cuestionario…</p></div></main><footer class="d-flex flex-wrap justify-content-between align-items-center py-2 px-3 trash-zone"><div id="page_controls" class="col-md-8 d-flex align-items-center"></div>
-<ul id="shell_buttons" class="nav col-md-4 justify-content-end list-unstyled d-flex" hidden="hidden"></ul></footer><aside id="sitemap" hidden="hidden" aria-label="Navegación"><nav aria-label="Mapa del sitio"><a class="portal-nav" href="/portal/">Centro de operaciones</a><ul><li class="sidebar-item"><a class="sidebar-link" href="/accesos/" aria-current="page">Registro de accesos · Caseta</a></li></ul></nav></aside><div class="settings"></div></section></body>
+<ul id="shell_buttons" class="nav col-md-4 justify-content-end list-unstyled d-flex" hidden="hidden"></ul></footer><aside id="sitemap" hidden="hidden" aria-label="Navegación"><nav aria-label="Mapa del sitio"><a class="portal-nav" href="/portal/">Centro de operaciones</a><ul><li class="sidebar-item"><a class="sidebar-link" href="/accesos/" aria-current="page">Registro de accesos · Caseta</a></li></ul>
+<button type="button" id="caseta-settings" class="btn">Configuración</button><button type="button" id="install-caseta" class="btn primary" hidden="hidden">Instalar Caseta</button></nav></aside><div class="settings"></div></section></body>
 </html>

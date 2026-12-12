@@ -533,3 +533,14 @@ dialog.full-review[open]{display:flex;flex-direction:column;inset:0;width:100%;m
 
 .party-row select{min-height:32px;font-size:14px;padding:3px 5px;margin:3px 0 0}
 .party-tools{position:sticky;top:0;background:white;z-index:1}
+
+#install-caseta{width:100%;margin-top:12px;min-height:48px}
+#install-caseta[hidden]{display:none}
+.install-guide{width:min(90vw,380px);border:1px solid var(--line);color:var(--ink);padding:22px;border-radius:18px}
+.install-guide::backdrop{background:#10292388}
+.install-guide .btn{width:100%}
+@media(display-mode:standalone){body{padding-top:env(safe-area-inset-top)}}
+
+#caseta-settings,.install-guide textarea{width:100%;box-sizing:border-box;margin-top:8px}
+.install-guide textarea{padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.install-guide .actions{display:flex;flex-wrap:nowrap;gap:8px}

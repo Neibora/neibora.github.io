@@ -1,3 +1,4 @@
+import {photoNotice,configure} from './configuracion.js';
 import {members,counts,memberPanel} from './integrantes.js?v=caseta-grupo-40';
 const readingMembers=new WeakMap();
 import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-39';
@@ -6,7 +7,7 @@ let feed,withdrawals,syncState={},syncNote='',incoming=false;
 import * as M from './model.js';
 import * as E from './engine.js?v=caseta-turno-38';
 import {scenarios} from './examples.js';
-import * as W from './comunicaciones.js?v=caseta-sync-39';
+import * as W from './comunicaciones.js?v=caseta-pwa-41';
 import * as Photos from './foto-anuncio.js?v=caseta-grupo-40';
 import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-grupo-40';
 import * as Vehicle from './vehiculo.js';
@@ -571,7 +572,8 @@ function entryPhotoOptions(data){
   const photo=Photos.photoOf(data);
   const partial=W.policyFromFlow(flow).perfiles?.[data.tipo_persona]==='parcial';
   const front=!partial && Vehicle.canShareFront(data)?data.ficha_vehiculo?.foto:null;
-  const options=[photo,...(data.fotos_entrada || []).toReversed().filter(x=>!partial||!x.vehiculo),...(!partial?data.fotos_vehiculo||[]:[]).map(x=>({...x,categoria:'foto_anuncio'}))].filter(item=>item?.id && item.origen!=='ficha_vehiculo');
+  const people=(data.integrantes||[]).filter(r=>r.foto?.id).map(r=>({...r.foto,categoria:'foto_anuncio',origen:'persona'}));
+  const options=[photo,...people,...(data.fotos_entrada || []).toReversed().filter(x=>!partial||!x.vehiculo),...(!partial?data.fotos_vehiculo||[]:[]).map(x=>({...x,categoria:'foto_anuncio'}))].filter(item=>item?.id && item.origen!=='ficha_vehiculo');
   if(front)options.push({...front,categoria:'foto_anuncio',origen:'ficha_vehiculo'});
   const unique=new Map(options.map(item=>[item.id,item]));
   const selected=unique.get(photo?.id);
@@ -591,9 +593,8 @@ function entryPhotoStep(data,page=0){
   const pager=pages>1?'<nav class="entry-photo-pages" aria-label="Fotos disponibles">'+
     '<button class="btn" type="button" data-entry-photo-page="'+(page-1)+'" aria-label="Fotos anteriores" '+(page===0?'disabled':'')+'>‹</button>'+
     '<span>'+(page+1)+' / '+pages+'</span><button class="btn" type="button" data-entry-photo-page="'+(page+1)+'" aria-label="Más fotos" '+(page===pages-1?'disabled':'')+'>›</button></nav>':'';
-  const partial=W.policyFromFlow(flow).perfiles?.[data.tipo_persona]==='parcial';
-  const hint=partial?'Solo paquete · sin INE ni placas':'Sin identificación visible';
-  return '<section data-entry-photo-step><p class="mini">'+hint+'</p><div class="entry-photo-grid">'+cards+'</div>'+pager+
+  const hint=photoNotice();
+  return '<section data-entry-photo-step>'+(hint?'<p class="mini" data-photo-notice>'+esc(hint)+'</p>':'')+'<div class="entry-photo-grid">'+cards+'</div>'+pager+
     '<div class="entry-photo-grid"><button type="button" class="entry-photo-card entry-photo-new" data-photo-camera>'+photoIcon+'<span>Tomar foto</span></button>'+
     '<label class="entry-photo-card entry-photo-new photo-file">'+galleryIcon+'<span>Elegir archivo</span><input type="file" data-photo-input accept="image/*"></label></div>'+
     (photo?'<button type="button" class="entry-photo-clear" data-photo-remove>Quitar del anuncio</button>':'')+
@@ -1510,6 +1511,14 @@ if (location.hostname !== 'neibora.panax.io') {
   sitemap.querySelector('.portal-nav').hidden = true;
   document.querySelector('#logo').closest('a').href = '/accesos/';
 }
+document.querySelector('#caseta-settings').addEventListener('click',()=>{
+  setMenu(false);
+  configure(()=>{
+    const panel=app.querySelector('[data-entry-photo-step]');
+    if(panel){panel.outerHTML=entryPhotoStep(draft.data);Photos.showPhotos(app);}
+    menuToggle.focus();
+  });
+});
 menuToggle.addEventListener('click', () => setMenu(sitemap.hidden));
 document.addEventListener('click', event => {
   if (!sitemap.hidden && !sitemap.contains(event.target) && !menuToggle.contains(event.target)) setMenu(false);
@@ -1541,7 +1550,7 @@ async function saveDraft(action) {
     if(login){
       sessionStorage.setItem('caseta-regreso',row.id);
       if(location.origin==='https://neibora.com'){
-        (await import('./google-session.js?v=caseta-sesion-33')).forgetGoogleSession();
+        (await import('./google-session.js?v=caseta-pwa-41')).forgetGoogleSession();
         location.reload();
       }else location.assign('/portal/#login');
       return;
@@ -1678,7 +1687,6 @@ async function handleAction(event) {
   if(el.hasAttribute('data-entry-photo-select')){
     const photo=entryPhotoOptions(draft.data).find(item=>item.id===el.dataset.entryPhotoSelect);
     if(photo && photo.id!==Photos.photoOf(draft.data)?.id){
-      if(photo.privada && !confirm('¿Usar esta foto para WhatsApp? Verifica que no muestre identificaciones ni datos privados.'))return;
       await editPhoto(el,null,photo);
     }
     return;
@@ -2130,7 +2138,7 @@ async function editPhoto(control, source, selected) {
     if(isEntryPhoto){
       const options=new Map((owner.data.fotos_entrada || []).map(item=>[item.id,item]));
       for(const item of [old,photo]){
-        if(item && item.origen!=='ficha_vehiculo')options.set(item.id,item);
+        if(item && !['persona','ficha_vehiculo'].includes(item.origen))options.set(item.id,item);
       }
       owner.data.fotos_entrada=[...options.values()];
     }
@@ -2164,7 +2172,7 @@ async function editPhoto(control, source, selected) {
   finally{panel.removeAttribute('aria-busy');changingPhoto=false;}
 }
 try {
-  if(location.origin==='https://neibora.com')await (await import('./google-session.js?v=caseta-sesion-33')).login(app);
+  if(location.origin==='https://neibora.com')await (await import('./google-session.js?v=caseta-pwa-41')).login(app);
   if(new URLSearchParams(location.search).get('vista')==='autorizaciones'){
     document.querySelector('#page_controls').closest('footer').hidden=true;
     (await import('./autorizaciones.js?v=caseta-sync-39')).residentInbox(app,W.casetaApi,esc);

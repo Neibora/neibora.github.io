@@ -13,10 +13,16 @@
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
         <title><xsl:value-of select="ChecklistAccesos/@titulo"/> · Neibora</title>
         <link rel="stylesheet" href="/accesos/main-fullscreen.css"/>
-        <link rel="stylesheet" href="/accesos/styles.css?v=caseta-grupo-40"/>
+        <link rel="stylesheet" href="/accesos/styles.css?v=caseta-pwa-41"/>
         <script src="/accesos/main-fullscreen.js" defer="defer"></script>
-        <script type="module" src="/accesos/app.js?v=caseta-grupo-40"></script>
-        <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/accesos/sw.js', {scope: '/accesos/', updateViaCache: 'none'}).catch(() => {}));</script>
+        <script type="module" src="/accesos/app.js?v=caseta-pwa-41"></script>
+        <meta name="theme-color" content="#155e53"/>
+        <meta name="apple-mobile-web-app-title" content="Caseta"/>
+        <meta name="apple-mobile-web-app-capable" content="yes"/>
+        <link rel="manifest" href="/accesos/manifest.json"/>
+        <link rel="icon" href="/accesos/caseta-192.png"/>
+        <link rel="apple-touch-icon" href="/accesos/caseta-180.png"/>
+        <script type="module" src="/accesos/pwa.js"></script>
       </head>
       <body><xsl:apply-templates select="ChecklistAccesos" mode="shell:widget"/></body>
     </html>
@@ -24,7 +30,7 @@
   <xsl:template match="ChecklistAccesos" mode="shell:nav-title">
     <header class="caseta-title">
       <h1 tabindex="-1"><xsl:value-of select="@titulo"/></h1>
-      <span class="prototype">Demo · Datos ficticios</span>
+      <span class="prototype" role="status">Demo · Datos ficticios</span>
     </header>
   </xsl:template>
   <xsl:template match="ChecklistAccesos" mode="shell:menu"/>
@@ -37,6 +43,8 @@
       <nav aria-label="Mapa del sitio">
         <a class="portal-nav" href="/portal/">Centro de operaciones</a>
         <ul><xsl:call-template name="caseta-sitemap-entry"/></ul>
+        <button type="button" id="caseta-settings" class="btn">Configuración</button>
+        <button type="button" id="install-caseta" class="btn primary" hidden="hidden">Instalar Caseta</button>
       </nav>
     </aside>
   </xsl:template>
