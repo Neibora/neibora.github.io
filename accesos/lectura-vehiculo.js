@@ -1,5 +1,5 @@
 import {casetaApi} from './comunicaciones.js?v=caseta-sesion-33';
-import {photoBase64} from './foto-anuncio.js?v=caseta-fotos-36';
+import {photoBase64} from './foto-anuncio.js?v=caseta-turno-38';
 
 export async function extractFromPhoto(path,blob,{signal}={}){
   const body={photoBase64:await photoBase64(blob)};

@@ -1,22 +1,22 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-llamadas-37';
+const cacheName = 'neibora-caseta-static-turno-38';
 const site = self.location.origin;
 const canonical = new Map([
-  ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-fotos-36'],
-  ['/accesos/qr-import.js','/accesos/qr-import.js?v=caseta-fotos-36'],
-  ['/accesos/foto-anuncio.js','/accesos/foto-anuncio.js?v=caseta-fotos-36'],
+  ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-turno-38'],
+  ['/accesos/qr-import.js','/accesos/qr-import.js?v=caseta-turno-38'],
+  ['/accesos/foto-anuncio.js','/accesos/foto-anuncio.js?v=caseta-turno-38'],
   ['/accesos/', '/accesos/'],
   ['/accesos/index.html', '/accesos/'],
-  ['/accesos/engine.js','/accesos/engine.js?v=caseta-fotos-36'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-llamadas-37'],
-  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-fotos-36'],
-  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-fotos-36'],
-  ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-fotos-36'],
+  ['/accesos/engine.js','/accesos/engine.js?v=caseta-turno-38'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-turno-38'],
+  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-turno-38'],
+  ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-turno-38'],
+  ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-turno-38'],
   ['/accesos/google-session.js','/accesos/google-session.js?v=caseta-sesion-33'],
   ['/accesos/ine-ocr.js','/accesos/ine-ocr.js?v=caseta-cotejo-28'],
-  ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-fotos-36'],
-  ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-fotos-36'],
+  ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-turno-38'],
+  ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-turno-38'],
   ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-sesion-33'],
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);

@@ -63,6 +63,7 @@ export function derived(d, db) {
   const active = d.operacion === 'emergencia' && d.emergencia_activa === 'Sí';
   const special = d.operacion === 'salida' && present(d.tipo_salida) && d.tipo_salida !== 'Salida normal';
   return {...d,
+    requiere_fotos: record?.vehicleInside || record?.data.asunto==='Movimiento de muebles' || d.tipo_salida==='Salida de muebles' || d.devolvio_tag==='Sí' || d.placas_salida ? 'Sí':'No',
     ordinario: active ? 'No' : 'Sí',
     necesita_destinos: (['entrada','llamada'].includes(d.operacion) || d.operacion === 'emergencia' && (!active || d.ubicacion_conocida === 'Sí') || d.operacion === 'objetos' && d.movimiento_objeto === 'Recibir en caseta' || special && d.ingreso_id === 'sin_ingreso') ? 'Sí' : 'No',
     necesita_identificacion: (d.operacion === 'entrada' || d.operacion === 'emergencia' && d.emergencia_activa === 'No') ? 'Sí' : 'No',
@@ -97,7 +98,9 @@ export function destinationState(dest, authorizations = []) {
   if (authorizations.some(a => a.alcance?.includes(dest.id) && a.resultado === 'No autorizado')) return 'Denegado';
   return 'Pendiente';
 }
-export function allowedDestinations(d) { return (d.destinos || []).filter(x => destinationState(x, d.autorizaciones) === 'Autorizado'); }
+export const phoneOnly = (d,dest) => d.operacion==='entrada' && ((!!d.personas?.[0]?.identificacion && d.personas[0].identificacion!=='INE') || d.personas?.some(p=>p.identificacion==='No presenta') || dest?.bloqueado===true);
+export const cannotLend = d => d.operacion==='entrada' && (d.personas?.[0]?.identificacion!=='INE' || d.personas[0].identificacion_verificada!=='Sí' || d.destinos?.some(x=>phoneOnly(d,x)));
+export function allowedDestinations(d) { return (d.destinos || []).filter(x => destinationState(x, d.autorizaciones) === 'Autorizado' && (!phoneOnly(d,x) || d.autorizaciones.some(a=>a.canal==='Llamada' && authorizationValid(a,x)))); }
 export function furnitureValid(d) {
   const origins = (d.destinos || []).filter(x => x.tipo_destino === 'Domicilio');
   return origins.length > 0 && origins.every(x => (d.documentos || []).some(f => f.alcance?.includes(x.id) && (f.folio || f.documento) && f.autoriza_nombre && f.descripcion && f.verificado === 'Sí'));
@@ -107,8 +110,8 @@ export const ruleOperators = {
   direcciones_validas: d => (d.destinos||[]).every(x=>cotOS.includes(x.coto) && (x.tipo_destino==='Domicilio'?houses[x.coto].some(h=>h.value===x.domicilio && (!x.calle||h.calle===x.calle)):x.tipo_destino==='Toda la calle'?streets[x.coto].includes(x.calle):true)),
   destinos_unicos: d => new Set((d.destinos || []).map(destinationKey)).size === (d.destinos || []).length,
   referencias_validas: (d, db) => (d.operacion !== 'salida' || d.ingreso_id === 'sin_ingreso' || db.entries.some(x => x.id === d.ingreso_id && stillInside(x))) && (d.operacion !== 'objetos' || receivesObject(d) || db.objects.some(x => x.id === d.objeto_id && x.status === 'En resguardo')),
-  tag_disponible: (d, db) => d.entrega_tag !== 'Sí' || !!d.numero_tag && !!d.responsable_tag && !db.tags.some(t => t.number === d.numero_tag && t.status !== 'Devuelto'),
-  identidad_verificada: d => !!d.personas?.length && d.personas.every(p => p.nombre && p.identificacion && p.identificacion !== 'No presenta' && p.identificacion_verificada === 'Sí' && (d.tipo_persona !== 'Residente' || p.relacion_residente && p.residente_verificado === 'Sí')),
+  tag_disponible: (d, db) => d.entrega_tag !== 'Sí' || !cannotLend(d) && !!d.numero_tag && !!d.responsable_tag && !db.tags.some(t => t.number === d.numero_tag && t.status !== 'Devuelto'),
+  identidad_verificada: d => !!d.personas?.length && d.personas.every(p => p.nombre && p.identificacion && (p.identificacion==='No presenta' ? !!p.excepcion_identificacion && allowedDestinations(d).length>0 && allowedDestinations(d).every(x=>phoneOnly(d,x)) : p.identificacion_verificada === 'Sí') && (d.tipo_persona !== 'Residente' || p.relacion_residente && p.residente_verificado === 'Sí')),
   alcance_autorizado: d => allowedDestinations(d).length > 0 && (allowedDestinations(d).length === (d.destinos || []).length || d.alcance_limitado === true),
   formatos_muebles: (d, db) => derived(d, db).requiere_muebles !== 'Sí' || furnitureValid(d),
   receptor_verificado: d => receivesObject(d) || d.receptor_verificado === 'Sí'
@@ -135,6 +138,7 @@ export function invalidateDestination(d, id) {
   delete d.alcance_limitado;
 }
 export function recoverEntry(d, db, id) {
+  delete d.fotos_salida;
   for (const k of ['destinos','personas','documentos','autorizaciones','placas','medio_ingreso','descripcion_vehiculo','asunto','tipo_persona']) delete d[k];
   const record = db.entries.find(x => x.id === id);
   if (record) for (const k of ['destinos','personas','documentos','autorizaciones','placas','medio_ingreso','descripcion_vehiculo','asunto','tipo_persona']) if (record.data[k] !== undefined) d[k] = clone(record.data[k]);
@@ -157,7 +161,7 @@ export function commit(db, d, action, token) {
   let status;
   if (action === 'pendiente' || action === 'denegacion' || action === 'llamada') {
     status = action === 'denegacion' ? 'Denegado' : action === 'llamada' && allowedDestinations(d).length ? 'Autorizado' : 'Pendiente de autorización';
-    db.drafts.push({id,data:clone(d),status,created:time,vigilante:'Vigilante Demo',kind:action});
+    db.drafts.push({id,data:clone(d),status,created:time,vigilante:d.vigilante || 'Vigilante Demo',kind:action});
   } else if (action === 'entrada') {
     if (!ruleOperators.alcance_autorizado(d)) throw Error('Se requiere autorización vigente para el alcance de la entrada.');
     if (d.operacion === 'entrada') {
@@ -167,7 +171,7 @@ export function commit(db, d, action, token) {
     }
     if (!ruleOperators.tag_disponible(d,db)) throw Error('Tag ya prestado');
     status = 'Entrada registrada';
-    const entry = {id,data:clone(d),status,inside:d.personas.map(p=>p.id),vehicleInside:['Moto','Automóvil','Vehículo de carga'].includes(d.medio_ingreso),allowed:allowedDestinations(d).map(x=>x.id),destinationStates:(d.destinos||[]).map(x=>({id:x.id,status:destinationState(x,d.autorizaciones),permitted:destinationState(x,d.autorizaciones)==='Autorizado'})),created:time,vigilante:'Vigilante Demo'};
+    const entry = {id,data:clone(d),status,inside:d.personas.map(p=>p.id),vehicleInside:['Moto','Automóvil','Vehículo de carga'].includes(d.medio_ingreso),allowed:allowedDestinations(d).map(x=>x.id),destinationStates:(d.destinos||[]).map(x=>({id:x.id,status:destinationState(x,d.autorizaciones),permitted:allowedDestinations(d).includes(x)})),created:time,vigilante:d.vigilante || 'Vigilante Demo'};
     if (d.operacion === 'entrada') entry.grupoDentro = clone(d.grupo);
     db.entries.push(entry);
     if(linkedCall){linkedCall.linkedEntryId=id;linkedCall.status='Entrada registrada';linkedCall.updated=time;}
@@ -230,7 +234,7 @@ export function commit(db, d, action, token) {
     };
     return summary;
   });
-  const result={id,status,action,time,data:clone(d),vigilante:'Vigilante Demo',
+  const result={id,status,action,time,data:clone(d),vigilante:d.vigilante || 'Vigilante Demo',
     authorizationState:action==='hechos'?'Pendiente de autorización':undefined,authorizations};
   db.events.push(result); db.commits[token]=result;
   return result;

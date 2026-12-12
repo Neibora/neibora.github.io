@@ -1,9 +1,9 @@
 import {condition, present, derived, uid, invalidateDestination, invalidateMovement, ruleOperators, groupProblem, peopleInGroup, sameOrExtendedName} from './model.js';
 import {isMotorized, syncVehicle} from './vehiculo.js';
-const types = new Set(['texto','numero','archivo','si_no','opcion','checklist','catalogo','referencia','captura','conteo_grupo','foto_objeto','foto_entrada']);
+const types = new Set(['texto','numero','archivo','si_no','opcion','checklist','catalogo','referencia','captura','conteo_grupo','fotos_salida','foto_objeto','foto_entrada']);
 const actions = new Set(['pendiente','denegacion','entrada','salida','hechos','llamada','objeto','emergencia']);
 const catalogs = new Set(['calles','domicilios','ingresos','objetos','destinos','origenes','personas','personas_dentro','tags']);
-const derivedNames = new Set(['ordinario','necesita_destinos','necesita_identificacion','necesita_autorizacion','requiere_muebles','tenia_tag','vehiculo_dentro','nombres_dentro','grupo_dentro']);
+const derivedNames = new Set(['requiere_fotos','ordinario','necesita_destinos','necesita_identificacion','necesita_autorizacion','requiere_muebles','tenia_tag','vehiculo_dentro','nombres_dentro','grupo_dentro']);
 export function parseFlow(text) {
   // DOMParser no carga DTD; además rechazamos DTD/entidades antes del parseo.
   if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw Error('DTD y entidades externas no admitidas.');
@@ -110,6 +110,7 @@ export function prune(flow,d,db) {
       }
       const locals=g.getAttribute('repetible')==='true'?(d[name]||[]):[d];
       for(const local of locals) for(const f of groupFields(g)) {
+        if(name==='autorizaciones' && local.solicitud_id)continue;
         const field=f.getAttribute('name');
         if(!visible(f,global,local) && Object.hasOwn(local,field)) {delete local[field];changed=true;}
         else if(visible(f,global,local) && ['opcion','checklist'].includes(f.getAttribute('tipo')) && !f.hasAttribute('catalogo') && present(local[field])) {

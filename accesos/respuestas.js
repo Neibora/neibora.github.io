@@ -1,4 +1,4 @@
-import {fieldError} from './engine.js?v=caseta-fotos-36';
+import {fieldError} from './engine.js?v=caseta-turno-38';
 import {destLabel, groupLabel, present} from './model.js';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,9 +15,11 @@ function answerFor(step, data, catalog) {
   if(field.getAttribute('tipo')==='foto_entrada')return data.evidencias_bitacora?.some(item=>item.categoria==='foto_anuncio')?'Foto lista':'';
   if(field.getAttribute('name')==='grupo' && data.grupo_edicion)return '';
   const value=step.local[field.getAttribute('name')];
+  if(field.getAttribute('name')==='descripcion_vehiculo')return [data.placas,value,data.ficha_vehiculo?.color,data.ficha_vehiculo?.fascia].filter(Boolean).join(' · ');
+  if(field.getAttribute('tipo')==='fotos_salida')return value?.map(item=>item.categoria).join(', ')||'';
   if(!present(value) || fieldError(step))return '';
   if(typeof value==='object' && !Array.isArray(value)){
-    if(field.getAttribute('tipo')==='captura')return value.revisado ? value.nombre : '';
+    if(field.getAttribute('tipo')==='captura')return value.revisado ? [value.nombre,value.identificacion,value.medio_ingreso].filter(Boolean).join(' · ') : '';
     if(Object.hasOwn(value,'adultos'))return groupLabel(value);
     return value.name||'Registrada';
   }
@@ -28,7 +30,8 @@ function answerFor(step, data, catalog) {
 
 export function stepsTrigger(steps,draft,catalog){
   const answers=steps.map(step=>answerFor(step,draft.data,catalog)).filter(value=>value!==null);
-  return '<button type="button" class="btn steps-trigger" data-act="steps" aria-haspopup="dialog">Pasos <small>'+answers.filter(Boolean).length+' / '+answers.length+' contestadas</small></button>';
+  const progress=Math.round(100*answers.filter(Boolean).length/Math.max(1,answers.length));
+  return '<button type="button" style="--done:'+progress+'%" class="btn steps-trigger" data-act="steps" aria-haspopup="dialog">Pasos <small>'+answers.filter(Boolean).length+' / '+answers.length+'</small></button>';
 }
 
 export function stepsDialog(steps, draft, cursor, catalog){

@@ -16,6 +16,7 @@ export function removeLegacyGroupIdentities(db) {
    if(grant.canal!=='WhatsApp' || !(request || grant.sourceGroupRef || grant.respaldo==='Respuesta del grupo'))continue;
    if(request && !grant.sourceGroupRef && grant.resultado!=='No contesta'){grant.sourceGroupRef=request.recipientRef;changed=true;}
    if(grant.respaldo!=='Respuesta del grupo'){grant.respaldo='Respuesta del grupo';changed=true;}
+   if(grant.simulation===false)continue;
    if('autoriza_nombre' in grant || 'actorRef' in grant){delete grant.autoriza_nombre;delete grant.actorRef;changed=true;}
    const summary=record.authorizations?.[index];
    if(summary?.person){delete summary.person;summary.sourceGroupRef=grant.sourceGroupRef;changed=true;}
@@ -381,7 +382,7 @@ export function publication(d,event,policy=POLICY){
 function makePost(d,event,policy,destinations,recipient){
  const people=d.operacion==='salida'?d.personas?.filter(p=>d.personas_salen?.includes(p.id))||[{nombre:d.nombre_salida}]:d.personas||[];
  const partial=policy.perfiles?.[d.tipo_persona]?policy.perfiles[d.tipo_persona]==='parcial':delivery(d),names=people.map(p=>partial?briefName(p.nombre):p.nombre).filter(Boolean);
- const authorizers=(d.autorizaciones||[]).filter(a=>a.resultado==='Autorizado'&&a.verificado==='Sí').map(a=>a.respaldo);
+ const authorizers=(d.autorizaciones||[]).filter(a=>a.resultado==='Autorizado'&&a.verificado==='Sí').map(a=>a.autoriza_nombre || a.respaldo);
  const furniture=d.tipo_salida==='Salida de muebles'||d.asunto==='Movimiento de muebles';
  let text=['*NEIBORA · Bitácora de caseta · DEMO*',new Date(event.time).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}),event.action==='hechos'?'*Salida física con incidencia · respaldo pendiente*':event.status,
   (d.operacion==='salida'?'Sale: ':d.operacion==='objetos'?'Objeto: ':d.operacion==='emergencia'&&d.emergencia_activa==='Sí'?'Servicio: ':'Ingresa: ')+(d.operacion==='objetos'?(d.descripcion_objeto||d.objeto_recuperado?.descripcion_objeto||'Objeto recuperado'):names.join(', ')||d.servicio||(d.operacion==='entrada'?'Por identificar':'Registro de atención')),

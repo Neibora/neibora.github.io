@@ -1,9 +1,9 @@
 import * as M from './model.js';
-import * as E from './engine.js?v=caseta-fotos-36';
+import * as E from './engine.js?v=caseta-turno-38';
 import {scenarios} from './examples.js';
 import * as W from './comunicaciones.js';
-import * as Photos from './foto-anuncio.js?v=caseta-fotos-36';
-import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-fotos-36';
+import * as Photos from './foto-anuncio.js?v=caseta-turno-38';
+import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-turno-38';
 import * as Vehicle from './vehiculo.js';
 const app=document.querySelector('#app'), storageKey='neibora-accesos-demo-v2';
 let db, flow, draft, cursor=0, view='home', saved, filter='Todos', query='', error='', saveBusy=false, destinationMenu=null;
@@ -16,8 +16,11 @@ const receiptText=row=>row?.delivered_at?'Entrega confirmada por WhatsApp':row?.
 }[row?.publication_state] || 'Recibido por Caseta');
 const openCaseKey='neibora-caseta-captura-activa';
 function rememberCase(){
- if(view==='wizard' && draft.data.solicitudes_whatsapp?.some(r=>r.simulation===false))
-  sessionStorage.setItem(openCaseKey,JSON.stringify({draft,cursor}));
+ if(view!=='wizard' || draft.data.operacion!=='entrada' || !draft.data.caso_id)return;
+ const json=JSON.stringify({draft,cursor,user:guardName()});
+ sessionStorage.setItem(openCaseKey,json);
+ snapshot(openCaseKey,json);
+ Photos.savePhoto(draft.data).catch(()=>{if(view==='wizard')draft.readNotice='Error al guardar la foto.';});
 }
 function activeRequest(owner,r){
  return view==='wizard' && draft===owner && owner.data.solicitudes_whatsapp?.includes(r) && !obsolete(r);
@@ -26,6 +29,11 @@ function updateSendWarning(){
  const dock=app.querySelector('.wizard-dock');
  if(!dock)return;
  dock.querySelector('.send-warning')?.remove();
+ const cancelled=draft.data.solicitudes_whatsapp?.find(r=>r.cancelError);
+ if(cancelled){
+   dock.insertAdjacentHTML('afterbegin','<div class="send-warning" role="alert">Cancelación pendiente · '+esc(cancelled.destinationLabel)+'<button class="btn" data-retry-cancel="'+esc(cancelled.id)+'">Reintentar</button></div>');
+   return;
+ }
  const failed=draft.data.solicitudes_whatsapp?.find(r=>r.apiError && !obsolete(r));
  if(!failed)return;
  const notice=document.createElement('div');
@@ -39,8 +47,10 @@ function updateSendWarning(){
 function showReply(owner){
  if(view!=='wizard' || owner!==draft)return;
  rememberCase();
- if(app.querySelector('.steps-dialog[open]'))return;
- if(app.querySelector('[data-act="commit:entrada"]')){cursor=current().length-1;render(false);return;}
+ for(const slot of app.querySelectorAll('[data-current-homes]'))if(!destinationMenu)slot.innerHTML=homeRows(owner.data);
+ app.querySelector('.full-review')?.refreshSubmit?.();
+ if(app.querySelector('dialog[open]'))return;
+ if(app.querySelector('.wizard-dock [data-act="commit:entrada"]')){cursor=current().length-1;render(false);return;}
  const card=app.querySelector('.communications');
  if(card)card.outerHTML=communicationsPanel(owner.data);
  updateSendWarning();
@@ -53,6 +63,8 @@ function reconcileReply(owner,r,result){
 }
 function applyReply(owner,r,row){
  if(!row || String(row.request_id).toLowerCase()!==r.serverId || Number(row.revision)!==r.serverRevision)throw Error('La respuesta del servidor corresponde a otra revisión.');
+ const destination=owner.data.destinos?.find(x=>x.id===r.destinationId);
+ if(destination && row.domicile_blocked===true)destination.bloqueado=true;
  r.lastChecked=Date.now();
  r.apiAccepted=true;
  r.delivery=receiptText(row);
@@ -71,6 +83,12 @@ function applyReply(owner,r,row){
  if(row.decision==='approved' || row.decision==='denied'){
   const decision=row.decision==='approved'?'Autorizado':'No autorizado';
   W.applyServerDecision(owner.data,r,decision,row.decision_source);
+  const grant=owner.data.autorizaciones.find(a=>a.solicitud_id===r.id);
+  if(grant){
+    if(row.authorizer_name)grant.autoriza_nombre=row.authorizer_name;
+    if(row.authorizer_phone)grant.autoriza_telefono=row.authorizer_phone;
+    if(row.decision_source==='phone' && !grant.autoriza_nombre && r.operador)grant.autoriza_nombre='Guardia '+r.operador;
+  }
  }else if(row.decision==='cancelled'){r.status='Cancelada';}
  else if(row.decision==='expired'){r.status='No contesta';r.expired=true;}
  else r.status='Esperando respuesta';
@@ -115,8 +133,12 @@ async function cancelServerRequest(r){
  if(!r.apiAccepted || r.cancelledOnServer || !obsolete(r) || r.cancelling)return;
  r.cancelling=true;
  try{await W.casetaApi('requests/'+r.serverId+'/cancel',{revision:r.serverRevision});r.cancelledOnServer=true;}
- catch(e){r.apiError=e.message;}
- finally{delete r.cancelling;}
+ catch(e){r.apiError=e.message;r.cancelError=true;}
+ finally{
+   delete r.cancelling;
+   if(r.cancelledOnServer)delete r.cancelError;
+   if(view==='wizard' && draft.data.solicitudes_whatsapp?.includes(r)){rememberCase();updateSendWarning();}
+ }
 }
 function sendReadyRequests(owner){
  const list=owner.data.solicitudes_whatsapp || [];
@@ -198,6 +220,33 @@ async function notifyEntry(record,poll=false){
  }
 }
 
+let storeDB,writeQueue=Promise.resolve();
+function localSnapshots(key,value){
+  storeDB ||= new Promise((resolve,reject)=>{
+    const request=indexedDB.open('neibora.caseta.storehouse',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('registros');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>resolve(request.result);
+  });
+  return storeDB.then(connection=>new Promise((resolve,reject)=>{
+    const tx=connection.transaction('registros',value===undefined?'readonly':'readwrite');
+    const records=tx.objectStore('registros');
+    const op=value===undefined?records.get(key):records.put(value,key);
+    tx.oncomplete=()=>resolve(op.result);
+    tx.onabort=()=>reject(tx.error);
+  }));
+}
+function snapshot(key,json){
+  const path='caseta/'+encodeURIComponent(guardName())+'/'+key+'.json';
+  writeQueue=writeQueue.then(async()=>{
+    await localSnapshots(path,json);
+    if(globalThis.xover?.storehouse)await xover.storehouse.write('sources',path,json,'application/json');
+  }).catch(()=>{if(view==='wizard')draft.readNotice='No se pudo respaldar el registro.';});
+}
+async function readSnapshot(key){
+  const path='caseta/'+encodeURIComponent(guardName())+'/'+key+'.json';
+  return localSnapshots(path).catch(()=>null);
+}
 try {db=JSON.parse(localStorage.getItem(storageKey)) || M.newDatabase();if(db.version!==2) db=M.newDatabase();} catch {db=M.newDatabase();}
 if(W.removeLegacyGroupIdentities(db)){
   try {persist();} catch { /* The in-memory view already uses the updated records. */ }
@@ -206,10 +255,16 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const button=(label,act,primary=false)=>'<button type="button" class="btn '+(primary?'primary':'')+'" data-act="'+act+'">'+esc(label)+'</button>';
 const timestamp=t=>new Date(t).toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'});
 const current=()=>E.steps(flow,draft.data,db).filter(s=>
+  !(draft.data.operacion==='entrada' && ['tiene_placas','placas'].includes(s.key)) &&
   !(s.collection==='destinos' && s.field && s.group.getAttribute('selector')==='jerarquico') &&
   !(s.collection==='autorizaciones' && draft.data.destinos?.every(dest=>dest.tipo_destino==='Domicilio') && hasRequestsForAllDestinations(draft.data)));
 const homeOptions=()=>[...flow.querySelector('Campo[name="operacion"]').children].filter(n=>n.nodeName==='Opcion');
-function persist(){localStorage.setItem(storageKey,JSON.stringify(db));}
+function persist(){storeRecords(db);}
+function storeRecords(data){
+ const text=JSON.stringify(data);
+ localStorage.setItem(storageKey,text);snapshot(storageKey,text);
+}
+function forgetCapture(){sessionStorage.removeItem(openCaseKey);snapshot(openCaseKey,'null');}
 function start(operation,data) {
   dismissPlateReview();
   activeCallId = null;
@@ -224,7 +279,7 @@ function catalog(step) {
     case 'domicilios':return (M.houses[local.coto]||[]).filter(h=>!local.calle||h.calle===local.calle);
     case 'destinos':return (d.destinos||[]).map(x=>({value:x.id,label:M.destLabel(x)}));
     case 'origenes':return (d.destinos||[]).filter(x=>x.tipo_destino==='Domicilio').map(x=>({value:x.id,label:M.destLabel(x)}));
-    case 'personas':return (d.personas||[]).map(x=>({value:x.id,label:x.nombre||'Persona sin nombre'}));
+    case 'personas':return (d.personas||[]).map(x=>({value:x.id,label:[x.nombre,x.identificacion].filter(Boolean).join(' · ')})).concat(f.getAttribute('name')==='responsable_tag' && Vehicle.isMotorized(d.medio_ingreso)?[{value:'conductor',label:'Conductor · taxi o transporte'}]:[]);
     case 'personas_dentro': {
       const entry=db.entries.find(x=>x.id===d.ingreso_id);
       return (entry?.data.personas||[]).filter(x=>entry.inside.includes(x.id)).map(x=>({value:x.id,label:x.nombre}));
@@ -295,6 +350,7 @@ function home() {
     </button>`;
   });
   return `<div class="tiles operation-grid" role="group" aria-label="Operaciones de caseta">${tiles.join('')}
+    <button type="button" class="tile" data-tags="Todos"><span class="icon">▤</span><strong>Tarjetones</strong><small>Préstamos por coto</small></button>
     <button type="button" class="btn primary qr-home-camera" data-act="qr-home">
       <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -355,7 +411,9 @@ function captureDefaults(data) {
 }
 function question(step) {
   const f=step.field,name=f.getAttribute('name'),type=f.getAttribute('tipo'),value=step.local[name],options=catalog(step);
-  let html='<h2 id="question-title" tabindex="-1" data-question="'+name+'">'+esc(title(step))+'</h2>'+answerBadge(step,draft.data,catalog)+notices(step);
+  let html='<h2 id="question-title" tabindex="-1" data-question="'+name+'">'+esc(title(step))+'</h2>'+(notices(step)?'<button class="btn question-help" aria-label="Ayuda" data-act="help">?</button>':'')+answerBadge(step,draft.data,catalog);
+  if(name==='entrega_tag' && M.cannotLend(draft.data))return html+'<p>Sin préstamo · '+(draft.data.destinos?.some(x=>x.bloqueado)?'Domicilio bloqueado':'Se requiere INE verificada')+'</p>';
+  if(type==='fotos_salida')return html+evidenceEditor(true);
   if(type==='foto_objeto') html += objectPhotoEditor(draft.data);
   else if(type==='foto_entrada') html += entryPhotoStep(draft.data);
   else if(type==='conteo_grupo') html += groupCounters(step, name);
@@ -363,13 +421,10 @@ function question(step) {
     const c=captureDefaults(draft.data);
     const choices = (field, selected) => [...flow.querySelectorAll('Campo[name="'+field+'"] > Opcion')]
       .map(o=>'<option '+(o.textContent===selected?'selected':'')+'>'+esc(o.textContent)+'</option>').join('');
-    if(draft.data.operacion==='entrada')html+='<div class="capture-methods">'+button('Leer identificación','ine-read')+'</div>';
+
     html+='<label for="capture-name">Nombre (puede ser parcial)</label><input id="capture-name" value="'+esc(c.nombre)+'" maxlength="120" autocomplete="off">';
     html+='<label for="capture-id">Identificación presentada</label><select id="capture-id"><option value="">Selecciona la identificación</option>'+choices('identificacion',c.identificacion)+'</select>';
     html+='<label for="capture-medium">Medio de ingreso</label><select id="capture-medium"><option value="">Selecciona cómo ingresa</option>'+choices('medio_ingreso',c.medio_ingreso)+'</select>';
-    html+='<div data-plate-fields '+(Vehicle.isMotorized(c.medio_ingreso)?'':'hidden')+'><label for="capture-plate">Placas del vehículo</label><input id="capture-plate" value="'+esc(c.placas)+'" autocomplete="off">';
-    if(draft.data.operacion==='entrada')html+='<div data-capture-vehicle>'+captureVehicleEditor(c.medio_ingreso)+'</div>';
-    html+='</div><p class="muted mini">Coteja la identificación en caseta. La foto de la identificación se usa solo para la lectura.</p>';
   } else if(['opcion','si_no','checklist','catalogo','referencia'].includes(type)) {
     const opts=type==='si_no'?[{value:'Sí',label:'Sí'},{value:'No',label:'No'}]:options;
     if(type==='referencia') html+='<label for="reference-search">Buscar por nombre, placas, tag o destino</label><input class="search" id="reference-search" placeholder="Escribe para filtrar" type="search">';
@@ -385,7 +440,7 @@ function question(step) {
     if(type==='archivo') html+='<input id="answer" type="file" accept=".pdf,.png,.jpg,.jpeg"><p class="muted mini">Usa un archivo ficticio. Se conserva solo su nombre, tamaño y tipo; no se sube su contenido.</p>'+(value?'<div class="notice">Referencia guardada: '+esc(value.name)+'. Puedes continuar sin adjuntarla otra vez.</div>'+button('Quitar referencia','clear-file'):'');
     else html+='<input id="answer" type="'+(type==='numero'?'number':'text')+'" '+(type==='numero'?'min="'+esc(f.getAttribute('min')||0)+'" step="1"':'')+' value="'+esc(value)+'" autocomplete="off">';
   }
-  if(['placas','motivo_sin_placas','descripcion_vehiculo'].includes(name))html+=Vehicle.editor(draft.data,esc,name!=='descripcion_vehiculo');
+  if(name==='descripcion_vehiculo')html+='<label for="capture-plate">Placas (opcional)</label><input id="capture-plate" value="'+esc(draft.data.placas)+'">'+Vehicle.editor(draft.data,esc,false)+evidenceEditor(false);
   if(['autorizaciones','documentos'].includes(step.collection))html+='<div class="actions">'+button('Continuar con respaldo pendiente','defer-backing')+'</div>';
   return html;
 }
@@ -401,7 +456,8 @@ function summary() {
   if(ordinary && allowed.length<(d.destinos||[]).length && allowed.length) html+='<div class="notice warn"><b>Acceso limitado a los destinos autorizados.</b><p>Permitidos: '+esc(allowed.map(M.destLabel).join('; '))+'</p><p>Excluidos: '+esc(d.destinos.filter(x=>!allowed.includes(x)).map(M.destLabel).join('; '))+'</p><label class="check"><input type="checkbox" id="limited" '+(d.alcance_limitado?'checked':'')+'>Confirmo expresamente el alcance limitado; los demás destinos quedan excluidos.</label></div>';
   if(M.derived(d,db).requiere_muebles==='Sí'&&!M.furnitureValid(d)) html+='<div class="notice warn">Formato de muebles faltante o sin verificar. Guarda pendiente. Si una salida física ya ocurrió, registra sus hechos e incidencia sin autorizar el movimiento.</div>';
   const action=d.operacion==='entrada'?'entrada':d.operacion==='salida'?'salida':d.operacion==='objetos'?'objeto':d.operacion==='emergencia'?(d.emergencia_activa==='Sí'?'emergencia':'entrada'):null;
-  if(action)html+=publicationPanel(W.publications(d,{id:'vista_previa',action,time:M.now(),status:action==='entrada'?'Entrada propuesta; aún no registrada':action==='salida'?'Salida propuesta; aún no registrada':'Movimiento propuesto',vigilante:'Vigilante Demo'},W.policyFromFlow(flow)),'Mensaje para el grupo');
+  if(action && d.operacion!=='entrada')html+=publicationPanel(W.publications(d,{id:'vista_previa',action,time:M.now(),status:action==='entrada'?'Entrada propuesta; aún no registrada':action==='salida'?'Salida propuesta; aún no registrada':'Movimiento propuesto',vigilante:'Vigilante Demo'},W.policyFromFlow(flow)),'Mensaje para el grupo');
+  if(d.operacion==='entrada')html+=guardControl(d);
   if (action === 'entrada') html += '<p id="entry-permission" class="notice" aria-live="polite" hidden></p>';
   html+='<div class="actions">'+[...flow.querySelectorAll('Acciones > Accion')].filter(n=>E.visible(n,M.derived(d,db))).map(n=>d.operacion==='entrada' && n.getAttribute('id')==='pendiente'?button('Pausar','pause'):button(n.getAttribute('etiqueta'),'commit:'+n.getAttribute('id'),!['pendiente','denegacion'].includes(n.getAttribute('id')))).join('')+'</div>';
   return html;
@@ -421,7 +477,7 @@ function entryPhotoOptions(data){
   const photo=Photos.photoOf(data);
   const partial=W.policyFromFlow(flow).perfiles?.[data.tipo_persona]==='parcial';
   const front=!partial && Vehicle.canShareFront(data)?data.ficha_vehiculo?.foto:null;
-  const options=[photo,...(data.fotos_entrada || []).toReversed()].filter(item=>item?.id && item.origen!=='ficha_vehiculo');
+  const options=[photo,...(data.fotos_entrada || []).toReversed().filter(x=>!partial||!x.vehiculo),...(!partial?data.fotos_vehiculo||[]:[]).map(x=>({...x,categoria:'foto_anuncio'}))].filter(item=>item?.id && item.origen!=='ficha_vehiculo');
   if(front)options.push({...front,categoria:'foto_anuncio',origen:'ficha_vehiculo'});
   const unique=new Map(options.map(item=>[item.id,item]));
   const selected=unique.get(photo?.id);
@@ -442,7 +498,7 @@ function entryPhotoStep(data,page=0){
     '<button class="btn" type="button" data-entry-photo-page="'+(page-1)+'" aria-label="Fotos anteriores" '+(page===0?'disabled':'')+'>‹</button>'+
     '<span>'+(page+1)+' / '+pages+'</span><button class="btn" type="button" data-entry-photo-page="'+(page+1)+'" aria-label="Más fotos" '+(page===pages-1?'disabled':'')+'>›</button></nav>':'';
   const partial=W.policyFromFlow(flow).perfiles?.[data.tipo_persona]==='parcial';
-  const hint=partial?'Fotografía el paquete. Deja fuera la identificación y las placas.':'Deja fuera la identificación.';
+  const hint=partial?'Solo paquete · sin INE ni placas':'Sin identificación visible';
   return '<section data-entry-photo-step><p class="mini">'+hint+'</p><div class="entry-photo-grid">'+cards+'</div>'+pager+
     '<div class="entry-photo-grid"><button type="button" class="entry-photo-card entry-photo-new" data-photo-camera>'+photoIcon+'<span>Tomar foto</span></button>'+
     '<label class="entry-photo-card entry-photo-new photo-file">'+galleryIcon+'<span>Elegir archivo</span><input type="file" data-photo-input accept="image/*"></label></div>'+
@@ -499,7 +555,7 @@ async function captureObjectPhoto(load) {
     status.textContent='Leyendo la foto…';
     let value;
     if(kind==='plate'){
-      const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-fotos-36');
+      const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-turno-38');
       value=await readVehiclePlate(await Photos.photoBlob(owner.data.foto_objeto.id),{signal});
     }else{
       const {readIneName,recognizeLocally}=await import('./ine-ocr.js');
@@ -607,6 +663,7 @@ function nextQuestionIndex(list, index, fromStep) {
   const d = draft.data;
   while (index < list.length - 1) {
     const step = list[index];
+    if(d.sin_prestamo && ['entrega_tag','motivo_sin_tag'].includes(step.key)){index++;continue;}
     if(step.key==='captura_inicial' && d.operacion==='entrada' && d.captura_inicial?.revisado && !E.fieldError(step)){
       index++;
       continue;
@@ -640,8 +697,11 @@ function refreshDeferredRead(){
   if(!control || !status)return;
   const state=deferredRead?.status;
   const spinner='<span class="photo-spinner" aria-hidden="true"></span> ';
-  control.innerHTML=state==='processing'?spinner+'Procesando foto':state==='ready'?'Revisar lectura':state==='unreadable'?'Revisar foto':'Cámara';
-  status.textContent=state==='unreadable'?'No se pudo leer. Captura los datos o toma otra foto.':deferredRead?.preview || '';
+  control.innerHTML=state==='processing'?spinner+' Foto':state?'Revisar':'Cámara';
+  control.setAttribute('aria-label',state==='processing'?'Procesando foto · ver avance':control.textContent);
+  if(!state){status.textContent=draft.readNotice||'';return;}
+  const partial=draft.partial||{};
+  status.textContent=state==='processing'?[partial.name,partial.type,partial.medium,partial.plate].filter(Boolean).join(' · '):state==='unreadable'?'No se pudo leer. Captura los datos o toma otra foto.':deferredRead?.preview || '';
 }
 function captureValues(data, confirming=false) {
   const saved = captureDefaults(data);
@@ -652,16 +712,30 @@ function captureValues(data, confirming=false) {
   }
   const medium = app.querySelector('#capture-medium').value;
   const fields={nombre:name.value.trim(), identificacion:app.querySelector('#capture-id').value,
-    medio_ingreso:medium, placas:Vehicle.isMotorized(medium) ? app.querySelector('#capture-plate').value.trim() : ''};
+    medio_ingreso:medium, placas:Vehicle.isMotorized(medium) ? (app.querySelector('#capture-plate')?.value.trim() ?? (medium===saved.medio_ingreso?saved.placas:data.placa_detectada || '')) : ''};
   const unchanged=Object.keys(fields).every(key=>fields[key]===saved[key]);
   return {...fields, revisado:Boolean(fields.nombre && (confirming || (unchanged && saved.revisado))),
     fuente:name.dataset.source || saved.fuente || 'manual'};
 }
 async function applyCameraCapture(owner, result, previous, activeStep, fromHome) {
   const {name, vehicle, identityCaptured,address,plateWithoutMedium}=result;
-  if(!identityCaptured && !vehicle && !address && !plateWithoutMedium)return;
+  const dataBefore=owner.data;
+  if(result.image && !identityCaptured && !result.entryPhoto && !result.unreadable){
+    const option=await Photos.preparePhoto(result.image);
+    if(view!=='wizard'||draft!==owner)return;
+    (dataBefore.fotos_entrada ||= []).push({...option,vehiculo:Boolean(vehicle||plateWithoutMedium)});
+  }
+  owner.readNotice=result.unreadable?'Sin lectura · captura los datos o toma otra foto.':'';
+  if(!identityCaptured && !vehicle && !address && !plateWithoutMedium){
+    if(app.querySelector('[data-entry-photo-step]') && !result.entryPhoto)render(false);
+    refreshDeferredRead();rememberCase();return;
+  }
   const photo=vehicle?.blob && Vehicle.isMotorized(vehicle.medium) && await Photos.preparePhoto(vehicle.blob,'frente_vehiculo');
   if (view !== 'wizard' || draft !== owner) return;
+  if(current()[cursor]?.key!==activeStep){
+    activeStep=current()[cursor]?.key;
+    if(!destinationMenu)capture(current()[cursor]);
+  }
   const data = owner.data;
   const captureStep = {key:'captura_inicial', field:flow.querySelector('Campo[name="captura_inicial"]'), local:data};
   const next = {...previous};
@@ -675,7 +749,7 @@ async function applyCameraCapture(owner, result, previous, activeStep, fromHome)
     next.fuente=result.identitySource;
     next.revisado=false;
   }
-  if (vehicle) Object.assign(next,{medio_ingreso:vehicle.medium,placas:vehicle.plate,revisado:false});
+  if (vehicle) Object.assign(next,{medio_ingreso:vehicle.medium,placas:vehicle.plate || (vehicle.medium===previous.medio_ingreso?previous.placas:''),revisado:false});
   if(identityCaptured || vehicle)answer(captureStep,next);
   if(address){
     const rows=destinationMenu?.rows || data.destinos || [];
@@ -694,7 +768,6 @@ async function applyCameraCapture(owner, result, previous, activeStep, fromHome)
       recordChange('destinos',M.clone(data.destinos),M.clone(rows));
     }
   }
-  if(!destinationMenu)requestsWhenReady();
   if (photo) {
     const card = Vehicle.vehicleCard(data);
     recordChange('ficha_vehiculo.foto', photo.id, card.foto?.id || null);
@@ -706,7 +779,21 @@ async function applyCameraCapture(owner, result, previous, activeStep, fromHome)
   const same=list.findIndex(step=>step.key===activeStep);
   cursor=!fromHome && same>=0?same:nextStep>=0?nextStep:list.length-1;
   error = '';
-  render();
+  const modal=app.querySelector('dialog[open]');
+  if(modal){
+    rememberCase();
+    const slot=app.querySelector('[data-deferred-read]');
+    if(slot)slot.textContent='Lectura lista';
+    if(modal.matches('.full-review')){modal.remove();fullReview();}
+    return;
+  }
+  const focused=document.activeElement;
+  const focusId=focused?.id,position=focused?.selectionStart;
+  const detail=app.querySelector('#menu-detail')?.value;
+  render(false);
+  if(detail && app.querySelector('#menu-detail'))app.querySelector('#menu-detail').value=detail;
+  const restore=focusId && document.getElementById(focusId);
+  if(restore){restore.focus({preventScroll:true});if(position!=null)restore.setSelectionRange(position,position);}
 }
 async function scanEntryPass(autoStart = false, fromHome = false, scope='registro', entryPhoto) {
   if (openingReader || view !== 'wizard' || draft?.data.operacion !== 'entrada') return;
@@ -715,10 +802,12 @@ async function scanEntryPass(autoStart = false, fromHome = false, scope='registr
   const activeStep = current()[cursor].key;
   let filledInBackground=false;
   try {
-    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js?v=caseta-fotos-36'), import('./qr-import.js?v=caseta-fotos-36')]);
+    const [{openPassReader}, {openPassDraft}] = await Promise.all([import('./qr-reader.js?v=caseta-turno-38'), import('./qr-import.js?v=caseta-turno-38')]);
     if (view !== 'wizard' || editing !== draft || (!entryPhoto && current()[cursor].key !== activeStep)) return;
     const captured = captureValues(editing.data);
     if(!destinationMenu)capture(current()[cursor]);
+    editing.readNotice='';delete editing.partial;
+    const initialDestinations=JSON.stringify(destinationMenu?.rows||editing.data.destinos||[]);
     const previousName = captured.nombre;
     const previousPlate = captured.placas;
     function describe(data) {
@@ -736,6 +825,17 @@ async function scanEntryPass(autoStart = false, fromHome = false, scope='registr
         const baseData=destinationMenu?{...editing.data,destinos:M.clone(destinationMenu.rows),destinos_confirmados:false}:editing.data;
         return openPassDraft(flow, baseData, db, pass, editing.id);
       },
+      onPartial(part){
+        if(view!=='wizard'||editing!==draft||!part)return;
+        const slot=app.querySelector('[data-deferred-read]');
+        editing.partial={...editing.partial,...part};
+        const v=editing.partial;
+        if(slot)slot.textContent=[v.name,v.type,v.medium,v.plate].filter(Boolean).join(' · ');
+        for(const [id,key,value] of [['capture-id','identificacion',part.type],['capture-medium','medio_ingreso',part.medium],['capture-name','nombre',part.name],['capture-plate','placas',part.plate]]){
+          const control=app.querySelector('#'+id);
+          if(control && !control.value && document.activeElement!==control && value)control.value=value;
+        }
+      },
       onBackground(read){
         if(view!=='wizard' || editing!==draft)return;
         const firstBackground=read && !filledInBackground;
@@ -752,6 +852,15 @@ async function scanEntryPass(autoStart = false, fromHome = false, scope='registr
       const openStep=current()[cursor];
       const currentValues=filledInBackground?captureValues(editing.data):captured;
       if(filledInBackground && !destinationMenu)capture(openStep);
+      accepted.entryPhoto=!!entryPhoto;
+      if(filledInBackground){
+        if(currentValues.nombre && currentValues.nombre!==captured.nombre)accepted.name=currentValues.nombre;
+        if(currentValues.identificacion && currentValues.identificacion!==captured.identificacion)accepted.identification=currentValues.identificacion;
+        if(accepted.vehicle && currentValues.medio_ingreso && currentValues.medio_ingreso!==captured.medio_ingreso)accepted.vehicle.medium=currentValues.medio_ingreso;
+        if(accepted.vehicle && currentValues.placas && currentValues.placas!==captured.placas)accepted.vehicle.plate=currentValues.placas;
+        if(JSON.stringify(destinationMenu?.rows||editing.data.destinos||[])!==initialDestinations)delete accepted.address;
+      }
+      delete editing.partial;
       await applyCameraCapture(editing,accepted,currentValues,filledInBackground?openStep.key:activeStep,fromHome && !filledInBackground);
       return;
     }
@@ -820,15 +929,16 @@ function visitContext(data){
   const name=data.personas?.[0]?.nombre || 'Visita por identificar';
   const details=[data.tipo_persona,data.personas?.[0]?.empresa,data.asunto,data.personas?.[0]?.identificacion,
     M.groupLabel(data.grupo),data.medio_ingreso,data.placas || (data.placa_detectada && 'Placa sugerida '+data.placa_detectada)].filter(Boolean).join(' · ');
-  const destinations=(destinationMenu?.rows || data.destinos || []).map(M.destLabel).join(' · ');
+  const destinations=destinationMenu?'':homeRows(data);
   return '<section class="visit-context" aria-label="Datos de la visita"><div class="visit-context-data">'+
     '<strong data-visit-name>'+esc(name)+'</strong>'+(details?'<span>'+esc(details)+'</span>':'')+
-    (destinations?'<span>'+esc(destinations)+'</span>':'')+'<span data-deferred-read aria-live="polite"></span></div>'+button('Cámara','qr-open',true)+'</section>';
+    '<span data-deferred-read aria-live="polite"></span></div>'+button('Cámara','qr-open',true)+'</section><div data-current-homes>'+destinations+'</div>';
 }
 function wizard() {
+  enforceTagPolicy(draft.data);
   const list=current();cursor=Math.max(0,Math.min(cursor,list.length-1));const step=list[cursor];
-  const pct=Math.round((cursor+1)/list.length*100);
-  return '<div class="progress"><span>'+esc(homeOptions().find(n=>n.getAttribute('valor')===draft.data.operacion)?.textContent)+'</span><div class="track"><span style="width:'+pct+'%"></span></div><span>'+(cursor+1)+' / '+list.length+'</span></div>'+visitContext(draft.data)+(!destinationMenu?stepsTrigger(list,draft,catalog):'')+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+'</section>'+(draft.data.operacion==='entrada'?'':communicationsPanel(draft.data))+'</div>';
+
+  return (destinationMenu?'':'<div class="step-line">'+stepsTrigger(list,draft,catalog)+button('Resumen','review')+'</div>')+visitContext(draft.data)+'<div class="wizard-content"><section class="panel question">'+(destinationMenu?destinationPicker():(step.summary?summary():step.manage?manage(step):question(step))+'<div id="error" role="alert">'+(error?'<div class="error">'+esc(error)+'</div>':'')+'</div><div class="actions">'+button('Atrás','back')+(!step.summary?button(step.manage?step.group.getAttribute('etiqueta_listo')||'Continuar':'Continuar','next',true):'')+button('Cancelar','cancel')+'</div>')+'</section>'+(draft.data.operacion==='entrada'?'':communicationsPanel(draft.data))+'</div>';
 }
 function qrRequestStatus(request) {
   if (!request.qrPass || request.simulation===false) return '';
@@ -837,14 +947,14 @@ function qrRequestStatus(request) {
   return '<p>' + esc(request.contactLabel) + ' · Pase ' + esc(request.qrPass.reference) + '</p>' + status;
 }
 function refreshEntryPermission() {
-  const confirm = app.querySelector('[data-act="commit:entrada"]');
+  const confirm = app.querySelector('.wizard-dock [data-act="commit:entrada"]');
   const notice = app.querySelector('#entry-permission');
   if (!confirm || !notice) return;
   const data = draft.data;
-  confirm.disabled = !!data.grupo_edicion || !M.ruleOperators.alcance_autorizado(data);
+  confirm.disabled = (data.operacion==='entrada' && data.vigilante!==guardName()) || !!data.grupo_edicion || !M.ruleOperators.alcance_autorizado(data);
   if (confirm.disabled) {
     confirm.setAttribute('aria-describedby', 'entry-permission');
-    notice.textContent = data.grupo_edicion ? 'Toca Grupo que entra y confirma el conteo antes de registrar la entrada.' : M.allowedDestinations(data).length
+    notice.textContent = data.operacion==='entrada' && data.vigilante!==guardName()?'Confirma al vigilante.':data.grupo_edicion ? 'Toca Grupo que entra y confirma el conteo antes de registrar la entrada.' : M.allowedDestinations(data).length
       ? 'Confirma el alcance limitado para registrar la entrada únicamente a los destinos autorizados.'
       : 'Falta autorización para registrar la entrada. Puedes completar la captura o guardar el caso pendiente.';
   } else {
@@ -854,10 +964,8 @@ function refreshEntryPermission() {
   notice.hidden = !confirm.disabled;
 }
 function callControls(destination,request){
-    const config=[...flow.querySelectorAll('GrupoWhatsApp')].find(node=>node.getAttribute('coto')===destination.coto);
-    const phone=config?.getAttribute('telefono');
     const label=M.destLabel(destination);
-    const dial=/^\+52\d{10}$/.test(phone)?'<a class="btn primary call-home" aria-label="Llamar por '+esc(label)+'" href="tel:'+phone+'">Llamar · '+phone.slice(3)+'</a>':'<p>Teléfono sin configurar para '+esc(destination.coto)+'.</p>';
+    const dial=dialLinks(destination);
     if(!request)return dial;
     const id=esc(request.id);
     const expanded = request.id === activeCallId;
@@ -886,6 +994,7 @@ function communicationsPanel(d) {
     const destination = d.destinos?.find(row => row.id === request.destinationId);
     const canReply = request.simulation!==false && !request.expired && ['Esperando respuesta simulada', 'No contesta'].includes(request.status);
     const response = d.autorizaciones?.find(a=>a.solicitud_id===request.id && a.sourceGroupRef);
+    const needsCall=destination && M.phoneOnly(d,destination) && !M.allowedDestinations(d).includes(destination);
     const options = [['Autorizado','Autorizar'], ['No autorizado','Denegar'], ['No contesta','Sin respuesta']].map(([result,label]) => {
       const quoted = result !== 'No contesta' && request.transportMode === 'texto_citado';
       const revision = quoted ? ' data-reply-revision="' + esc(request.dataRevision) + '"' : '';
@@ -893,12 +1002,14 @@ function communicationsPanel(d) {
     });
     return `<div class="card"><b>${esc(destination ? M.destLabel(destination) : request.destinationLabel || request.coto)}</b><br>
       ${destination && !['Cancelada','Invalidada por cambios','Vencida'].includes(request.status) ? destinationBadge(destination, d.autorizaciones, request.status) : '<span class="badge">' + esc(request.status) + '</span>'}${qrRequestStatus(request)}
+      ${finalEntry && destination?.tipo_destino==='Domicilio'?'<label class="check"><input type="checkbox" data-block-home="'+esc(destination.id)+'" '+(destination.bloqueado?'checked':'')+'>Domicilio bloqueado</label>':''}
+      ${needsCall?'<b>Requiere autorización telefónica</b>'+(!pendingHomes.includes(destination)?dialLinks(destination)+'<p>Solicitud ya resuelta. Se necesita otra solicitud vigente para registrar la llamada.</p>':''):''}
       ${pendingHomes.includes(destination) && !obsolete(request)?callControls(destination,calls.find(row=>row.destinationId===destination.id)):''}
       ${request.delivery?'<p class="mini">'+esc(request.delivery)+'</p>':''}
       ${request.apiError ? '<p class="mini" role="status">'+esc(request.apiError)+'</p>'+'<button class="btn" type="button" data-retry-request="'+esc(request.id)+'">Reintentar</button>' : ''}
       ${request.expired ? '<p class="mini">Venció el plazo del mensaje de autorización.</p>' : ''}
       <p class="mini">${esc(request.recipientLabel || (request.audience==='domicilio'?'Contacto del domicilio':'Administración del coto'))}</p>
-      ${current()[cursor]?.summary?'<details><summary>Solicitud de autorización</summary><pre>'+esc(request.text)+'</pre></details>':''}
+
       ${response?.resultado==='Autorizado' && destination && M.destinationState(destination,d.autorizaciones)==='Pendiente' ? '<p class="mini">Verifica el respaldo de administración para el alcance general.</p>' : ''}
       ${canReply ? '<p class="mini">Simular respuesta citando el mensaje</p><div class="actions">' + options.join('') + '</div>' : ''}
       ${request.phoneFollowUp?.result==='No contesta' ? '<p>Sin respuesta por teléfono</p>' : ''}
@@ -1022,7 +1133,7 @@ function refreshPaused(){
   }
 }
 function savedPage() {
-  return '<section class="panel saved"><span class="success-icon" aria-hidden="true">✓</span><span class="eyebrow">Registro ficticio guardado</span><h1>'+esc(saved.status)+'</h1></section>'+queueGrid()+'<section class="panel"><details><summary>Datos del registro</summary><p>'+timestamp(saved.time)+' · Vigilante Demo</p>'+liveSummary(saved.data)+'</details><div class="actions">'+(saved.action==='llamada'&&M.allowedDestinations(saved.data).length?button('Continuar a Entrada','call-entry',true):'')+button('Ver personas / pendientes','list')+'</div></section>';
+  return '<section class="panel saved"><span class="success-icon" aria-hidden="true">✓</span><span class="eyebrow">Registro ficticio guardado</span><h1>'+esc(saved.status)+'</h1></section>'+queueGrid()+'<section class="panel"><details><summary>Datos del registro</summary><p>'+timestamp(saved.time)+' · '+esc(saved.vigilante)+'</p>'+liveSummary(saved.data)+'</details><div class="actions">'+(saved.action==='llamada'&&M.allowedDestinations(saved.data).length?button('Continuar a Entrada','call-entry',true):'')+button('Ver personas / pendientes','list')+'</div></section>';
 }
 function showCancelDialog(){
   if(app.querySelector('#cancel-dialog'))return;
@@ -1118,14 +1229,11 @@ function render(focus=true) {
   const controls = document.querySelector('#page_controls');
   controls.innerHTML = view === 'home' ? demoTools() : '';
   controls.closest('footer').hidden = view !== 'home';
-  app.innerHTML=view==='home'?home():view==='queue'?queueGrid():view==='list'?listPage():view==='saved'?savedPage()+publicationPanel(savedPosts(saved),liveEntry(saved)?'Anuncio de entrada':savedPosts(saved)[0]?.state==='pendiente_foto'?'WhatsApp pendiente · falta foto':'WhatsApp sin enviar · guardado en este navegador')+entryStatus(saved):wizard();
+  app.innerHTML=view==='tags'?tagPage(filter):view==='home'?home():view==='queue'?queueGrid():view==='list'?listPage():view==='saved'?savedPage()+publicationPanel(savedPosts(saved),liveEntry(saved)?'Anuncio de entrada':savedPosts(saved)[0]?.state==='pendiente_foto'?'WhatsApp pendiente · falta foto':'WhatsApp sin enviar · guardado en este navegador')+entryStatus(saved):wizard();
   Photos.showPhotos(app);
   refreshPlateReview();
   refreshDeferredRead();
   if(view==='home')Photos.clearTemporaryPhotos();
-  if(view==='wizard' && draft.data.operacion==='entrada' && app.querySelector('[data-question="nombre_aviso"]')){
-    app.querySelector('.question').insertAdjacentHTML('beforeend','<div class="qr-entry-actions">'+button('Leer identificación','ine-read')+'</div>');
-  }
   if(view==='wizard'){
     const question=app.querySelector('.question');
     const next=question.querySelector(destinationMenu?'[data-act="menu-next"]':'[data-act="next"]');
@@ -1135,7 +1243,12 @@ function render(focus=true) {
         const commits=question.querySelector('[data-act^="commit:"]')?.closest('.actions');
         if(commits){commits.classList.add('dock-decisions');nav.prepend(commits);}
       }
-      if(next && !destinationMenu && draft.data.operacion==='entrada' && draft.data.solicitudes_whatsapp?.some(r=>!obsolete(r)))nav.insertAdjacentHTML('beforeend',button('Pausar','pause'));
+      const cancel=nav.querySelector('[data-act="cancel"],[data-act="menu-cancel"]');
+      if(cancel){
+        if(destinationMenu){cancel.dataset.act='cancel-menu';nav.insertAdjacentHTML('beforeend',button('Atrás','menu-back'));}
+        cancel.classList.add('danger');cancel.textContent='×';cancel.setAttribute('aria-label','Cancelar');nav.prepend(cancel);
+      }
+      if(next && next.textContent!=='Terminar destinos')next.textContent='Siguiente';
       if(!destinationMenu && current()[cursor].field?.getAttribute('tipo')==='captura'){
         nav.prepend(question.querySelector('#error'));
       }
@@ -1146,12 +1259,16 @@ function render(focus=true) {
   if(focus) (app.querySelector('#question-title, h1') || app).focus({preventScroll:true});
 }
 function recordChange(key,value,previous) {
-  draft.changes.push({key,previous,value,time:M.now(),vigilante:'Vigilante Demo'});
+  draft.changes.push({key,previous,value,time:M.now(),vigilante:guardName()});
 }
 function answer(step,value) {
   const name=step.field.getAttribute('name'),old=M.clone(step.local[name]??null);
   if(E.setAnswer(flow,draft.data,db,step,value)) {
     recordChange(step.key,value,old);
+    if(['captura_inicial','medio_ingreso'].includes(name) && !Vehicle.isMotorized(draft.data.medio_ingreso)){
+      delete draft.data.fotos_vehiculo;
+      if(draft.data.responsable_tag==='conductor'){delete draft.data.responsable_tag;delete draft.data.conductor;}
+    }
     if(step.field.getAttribute('accion')==='recuperar_ingreso') M.recoverEntry(draft.data,db,value);
     if(step.field.getAttribute('accion')==='recuperar_objeto') M.recoverObject(draft.data,db,value);
     W.syncRequests(draft.data);
@@ -1159,6 +1276,13 @@ function answer(step,value) {
 }
 function capture(step, confirming=false) {
   if(!step?.field)return;
+  if(step.key==='descripcion_vehiculo' && app.querySelector('#capture-plate')){
+    const d=draft.data,plate=app.querySelector('#capture-plate').value.trim().toUpperCase();
+    if(plate!==(d.placas||'')){
+      answer({field:flow.querySelector('Campo[name="tiene_placas"]'),local:d,key:'tiene_placas'},plate?'Sí':'');
+      if(plate)answer({field:flow.querySelector('Campo[name="placas"]'),local:d,key:'placas'},plate);
+    }
+  }
   if(step.field.getAttribute('tipo')==='conteo_grupo') {
     const counters = app.querySelector('[data-group-counters]');
     if(!counters || !(confirming || counters.dataset.edited)) return;
@@ -1209,6 +1333,7 @@ function advance(onContinue=true) {
 async function checkServerGrants(owner){
  const ids=new Set(M.allowedDestinations(owner.data).map(dest=>dest.id));
  const requests=(owner.data.solicitudes_whatsapp||[]).filter(r=>ids.has(r.destinationId) && r.simulation===false && r.apiAccepted && !obsolete(r));
+ if([...ids].some(id=>owner.data.destinos.find(d=>d.id===id)?.tipo_destino==='Domicilio' && !requests.some(r=>r.destinationId===id)))throw Error('Falta autorización vigente de Caseta.');
  const checks=await Promise.all(requests.map(r=>W.casetaApi('requests/'+r.serverId)));
  for(const [i,r] of requests.entries()){
   const response=checks[i];
@@ -1220,9 +1345,14 @@ async function checkServerGrants(owner){
 async function close(action) {
   if(saveBusy)return;
   const d=draft.data;
+  enforceTagPolicy(d);
   E.prune(flow,d,db);
   W.syncRequests(d);
   const errors=E.validate(flow,d,db,action,catalog);
+  if(action==='entrada' && d.solicitudes_whatsapp?.some(r=>r.cancelError||r.cancelling))errors.push({message:'Confirma primero la cancelación pendiente.'});
+  if(action==='entrada' && d.operacion==='entrada' && d.vigilante!==guardName())errors.push({message:'Confirma al vigilante en Resumen.'});
+  if(action==='salida' && (d.tipo_salida==='Salida de muebles' || d.asunto==='Movimiento de muebles' && d.vehiculo_sale==='Sí') && !d.fotos_salida?.length)errors.push({message:'Falta la foto de salida de la mudanza.'});
+  if(action==='entrada' && d.asunto==='Movimiento de muebles' && !hasMovingPhoto(d))errors.push({message:'Falta la foto de entrada de la mudanza.'});
   if(errors.length){error=errors.map(e=>e.message).join(' ');render();return;}
   saveBusy=true;app.inert=true;app.setAttribute('aria-busy','true');
   try {
@@ -1248,7 +1378,7 @@ async function close(action) {
     }
     next.events.at(-1).changes=M.clone(draft.changes);
     if(draft.sourceDraft) next.drafts=next.drafts.filter(x=>x.id!==draft.sourceDraft);
-    localStorage.setItem(storageKey,JSON.stringify(next));db=next;sessionStorage.removeItem(openCaseKey);view='saved';error='';render();
+    storeRecords(next);db=next;forgetCapture();view='saved';error='';render();
     if(liveEntry(saved))void notifyEntry(saved);
   } catch(e) {error='No se guardó: '+e.message;render();}
   finally{saveBusy=false;app.inert=false;app.removeAttribute('aria-busy');}
@@ -1310,7 +1440,7 @@ async function saveDraft(action) {
     }
     next.drafts=next.drafts.filter(item=>item.id!==row.id);
     next.drafts.push(row);
-    localStorage.setItem(storageKey,JSON.stringify(next));db=next;sessionStorage.removeItem(openCaseKey);
+    storeRecords(next);db=next;forgetCapture();
     if(login){
       sessionStorage.setItem('caseta-regreso',row.id);
       if(location.origin==='https://neibora.com'){
@@ -1325,7 +1455,50 @@ async function saveDraft(action) {
 }
 
 async function handleAction(event) {
+  const link=event.target.closest('[data-dial]');
+  if(link){
+    localStorage.setItem('caseta-dial',link.dataset.dial);
+    for(const a of app.querySelectorAll('[data-dial]'))for(const cls of ['primary','preferred'])a.classList.toggle(cls,a.dataset.dial===link.dataset.dial);
+    return;
+  }
   const el=event.target.closest('button');if(!el)return;
+  if(el.dataset.retryCancel){
+    const req=draft.data.solicitudes_whatsapp.find(r=>r.id===el.dataset.retryCancel);
+    if(req)await cancelServerRequest(req);return;
+  }
+  if(el.dataset.tags){filter=el.dataset.tags;view='tags';render();return;}
+  if(el.dataset.act==='help'){
+    const dialog=document.createElement('dialog');dialog.className='panel';
+    dialog.innerHTML=notices(current()[cursor])+button('Cerrar','review-close');
+    app.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();return;
+  }
+  if(el.dataset.act==='review-close'){el.closest('dialog').close();return;}
+  if(el.hasAttribute('data-shot-camera')){await addShot(()=>Photos.takePhoto(app,{title:'Vehículo'}));return;}
+  if(el.dataset.removeShot){
+    capture(current()[cursor]);
+    const field=draft.data.operacion==='salida'?'fotos_salida':'fotos_vehiculo';
+    draft.data[field]=draft.data[field].filter(x=>x.id!==el.dataset.removeShot);
+    render(false);return;
+  }
+  if(el.dataset.dropHome){
+    if(!confirm('¿Quitar el destino y cancelar su solicitud?'))return;
+    capture(current()[cursor]);
+    const key=current()[cursor].key;
+    replaceDestinations(draft.data.destinos.filter(x=>x.id!==el.dataset.dropHome));
+    if(!draft.data.destinos.length)draft.data.destinos_confirmados=false;
+    cursor=Math.max(0,current().findIndex(x=>x.key===(draft.data.destinos.length?key:'destinos.manage')));
+    render(false);return;
+  }
+  if(el.dataset.act==='review'||el.dataset.answerKey==='summary'){
+    if(!destinationMenu)capture(current()[cursor]);
+    el.closest('dialog')?.remove();fullReview();return;
+  }
+  if(el.dataset.answerKey==='summary-final'){cursor=current().length-1;render();return;}
+  if(el.dataset.act==='menu-back'){finishMenu(true);return;}
+  if(el.dataset.act==='cancel-menu'){
+    if(confirm('¿Descartar los cambios de destinos?')){destinationMenu=null;render();}
+    return;
+  }
   if(el.dataset.act==='object-photo-camera'){
     await captureObjectPhoto(()=>Photos.takePhoto(app.closest('main')||app,{title:'Foto del objeto o documento'}));
     return;
@@ -1398,6 +1571,7 @@ async function handleAction(event) {
     const position=list.findIndex(step=>step.key===key);
     if(position>=0)cursor=position;
     const dialog=stepsDialog(list,draft,cursor,catalog);
+    if(draft.data.operacion==='entrada')dialog.querySelector('footer').insertAdjacentHTML('afterbegin',button('Pausar','pause'));
     app.append(dialog);
     dialog.addEventListener('close',()=>{
       if(!dialog.isConnected)return;
@@ -1440,7 +1614,7 @@ async function handleAction(event) {
     if(el.hasAttribute('data-menu-numero'))toggleDestination({coto:s.coto,calle:s.calle,tipo_destino:el.dataset.menuNumero==='toda'?'Toda la calle':'Domicilio',...(el.dataset.menuNumero==='toda'?{}:{domicilio:el.dataset.menuNumero})});
     return;
   }
-  if(el.hasAttribute('data-start')) {const op=el.dataset.start;if(op==='lista'){view='list';render();}else start(op);return;}
+  if(el.hasAttribute('data-start')) {const op=el.dataset.start;if(op==='lista'){filter='Todos';view='list';render();}else start(op);return;}
   if(el.hasAttribute('data-value')) {
     const step=current()[cursor],type=step.field.getAttribute('tipo'),value=el.dataset.value;
     if(type==='checklist') {const values=step.local[step.field.getAttribute('name')]||[];answer(step,values.includes(value)?values.filter(x=>x!==value):[...values,value]);render();}
@@ -1484,6 +1658,7 @@ async function handleAction(event) {
     try {
       if(req.simulation===false){
         if(!req.serverId)throw Error('Falta la solicitud de Caseta para confirmar la llamada.');
+        req.operador=guardName();
         const response=await W.casetaApi('requests/'+encodeURIComponent(req.serverId)+'/phone',phoneBody(req,result));
         if(view!=='wizard' || owner!==draft)return;
         reconcileReply(owner,req,response);
@@ -1516,7 +1691,7 @@ async function handleAction(event) {
   }
   if(el.hasAttribute('data-remove')) {
     const step=current()[cursor],list=draft.data[step.collection],removed=list[Number(el.dataset.remove)];
-    if(step.collection==='destinos')M.invalidateDestination(draft.data,removed.id);
+    if(step.collection==='destinos'){replaceDestinations(list.filter(x=>x!==removed));render();return;}
     if(step.collection==='autorizaciones') delete draft.data.alcance_limitado;
     list.splice(Number(el.dataset.remove),1);recordChange(step.collection+'.remove',removed.id,null);
     W.syncRequests(draft.data);
@@ -1528,7 +1703,7 @@ async function handleAction(event) {
     const source=db.drafts.find(x=>x.id===el.dataset.resume);start(source.data.operacion,source.data);draft.sourceDraft=source.id;draft.changes=M.clone(source.changes||[]);cursor=Math.max(0,current().findIndex(step=>step.key===source.stepKey));render();sendReadyRequests(draft);refreshPending();return;
   }
   if(el.hasAttribute('data-return')) {
-    const t=db.tags.find(x=>x.id===el.dataset.return);t.status='Devuelto';t.updated=M.now();db.events.push({id:M.uid(),action:'recuperar_tag',tag:t.number,time:t.updated,vigilante:'Vigilante Demo'});persist();render();return;
+    const t=db.tags.find(x=>x.id===el.dataset.return && x.status!=='Devuelto');if(t)releaseTag(t);return;
   }
   if(el.hasAttribute('data-attention')) {
     const source=db.events.find(x=>x.id===el.dataset.attention);start('emergencia',source.data);draft.sourceAttention=source.id;render();return;
@@ -1562,7 +1737,7 @@ async function handleAction(event) {
     case 'back':capture(current()[cursor]);cursor=Math.max(0,cursor-1);error='';render();break;
     case 'cancel':capture(current()[cursor]);showCancelDialog();break;
     case 'keep':app.querySelector('#cancel-dialog')?.close();break;
-    case 'discard':if(draft.sourceDraft){db.drafts=db.drafts.filter(row=>row.id!==draft.sourceDraft);persist();}sessionStorage.removeItem(openCaseKey);W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';render();break;
+    case 'discard':if(draft.sourceDraft){db.drafts=db.drafts.filter(row=>row.id!==draft.sourceDraft);persist();}forgetCapture();W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';render();break;
     case 'portal-login':
     case 'pause':
     case 'save-draft':await saveDraft(el.dataset.act);break;
@@ -1604,6 +1779,9 @@ app.addEventListener('input',event=>{
     return;
   }
   if(view==='wizard' && (input.id==='answer' || input.id.startsWith('capture-'))){
+    if(input.id==='answer' && current()[cursor]?.key==='nombre_aviso' && !draft.data.solicitudes_whatsapp?.length){
+      capture(current()[cursor]);rememberCase();
+    }
     const badge=app.querySelector('[data-answer-state]');
     if(badge)badge.textContent='Editando respuesta';
   }
@@ -1619,6 +1797,19 @@ app.addEventListener('input',event=>{
   }
 });
 app.addEventListener('change',event=>{
+  if(event.target.matches('[data-shot-file]')){
+    const file=event.target.files[0];if(file)void addShot(()=>file);return;
+  }
+  if(event.target.matches('[data-guard]')){
+    draft.data.vigilante=event.target.checked?guardName():'';
+    app.querySelectorAll('[data-guard]').forEach(box=>box.checked=event.target.checked);
+    refreshEntryPermission();app.querySelector('.full-review')?.refreshSubmit?.();rememberCase();return;
+  }
+  if(event.target.matches('[data-block-home]')){
+    const row=draft.data.destinos.find(x=>x.id===event.target.dataset.blockHome);
+    if(row){row.bloqueado=event.target.checked;delete draft.data.alcance_limitado;render(false);}
+    return;
+  }
   if(event.target.hasAttribute('data-object-photo-file')){
     const file=event.target.files[0];
     event.target.value='';
@@ -1626,14 +1817,7 @@ app.addEventListener('change',event=>{
     return;
   }
   if(event.target.id==='capture-medium'){
-    const fields=app.querySelector('[data-plate-fields]');
-    const plate=app.querySelector('#capture-plate');
-    fields.hidden=!Vehicle.isMotorized(event.target.value);
-    if(fields.hidden)plate.value='';
-    else if(!plate.value && draft.data.placa_detectada)plate.value=draft.data.placa_detectada;
-    if(draft.data.captura_inicial || draft.data.ficha_vehiculo)capture(current()[cursor]);
-    const slot=app.querySelector('[data-capture-vehicle]');
-    if(slot){slot.innerHTML=captureVehicleEditor(event.target.value);Photos.showPhotos(slot);refreshPlateReview();}
+    capture(current()[cursor]);
   }
   if(event.target.id==='vehicle-color' || event.target.id==='vehicle-marks'){
     const input=event.target,value=input.value.trim(),previous=input.dataset.original;
@@ -1656,11 +1840,6 @@ app.addEventListener('change',event=>{
   }
 });
 let changingPhoto=false, plateReview=null;
-function captureVehicleEditor(medium) {
-  const data={...draft.data,medio_ingreso:medium};
-  if(data.ficha_vehiculo?.medio!==medium)delete data.ficha_vehiculo;
-  return Vehicle.editor(data,esc,true);
-}
 function dismissPlateReview() {
   plateReview?.controller.abort();
   plateReview=null;
@@ -1682,7 +1861,7 @@ async function startPlateReview(owner,photoId) {
   const state={owner,photoId,controller:new AbortController(),reading:true,value:'',status:'Leyendo las placas de la foto…'};
   plateReview=state;refreshPlateReview();
   try {
-    const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-fotos-36');
+    const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-turno-38');
     const blob=await Photos.photoBlob(photoId);
     const value=await readVehiclePlate(blob,{signal:state.controller.signal});
     state.value=value;
@@ -1785,7 +1964,7 @@ async function editPhoto(control, source, selected) {
       recorded.changes.push({key:'foto_anuncio',value:photo.id,time:M.now(),vigilante:'Vigilante Demo'});
       next.publicaciones_whatsapp=next.publicaciones_whatsapp.map(p=>refreshed.get(p.id)||p);
       for(const key of Object.keys(next.commits))if(next.commits[key].id===owner.id)next.commits[key]=recorded;
-      localStorage.setItem(storageKey,JSON.stringify(next));db=next;saved=recorded;render();if(liveEntry(recorded))void notifyEntry(recorded);return;
+      storeRecords(next);db=next;saved=recorded;render();if(liveEntry(recorded))void notifyEntry(recorded);return;
     }
     const old=Photos.photoOf(owner.data);
     if(isEntryPhoto){
@@ -1827,11 +2006,18 @@ async function editPhoto(control, source, selected) {
 try {
   if(location.origin==='https://neibora.com')await (await import('./google-session.js?v=caseta-sesion-33')).login(app);
   const response=await fetch('./flujo.xml',{cache:'no-store'});if(!response.ok)throw Error('No se pudo cargar el XML.');
-  flow=E.parseFlow(await response.text());W.policyFromFlow(flow);render();
+  if(!localStorage.getItem(storageKey)){
+    const restored=JSON.parse(await readSnapshot(storageKey)||'null');
+    if(restored?.version===2)db=restored;
+  }
+  flow=E.parseFlow(await response.text());W.policyFromFlow(flow);
   const resumeId=sessionStorage.getItem('caseta-regreso');
-  const active=JSON.parse(sessionStorage.getItem(openCaseKey) || 'null');
-  if(active?.draft?.data?.operacion==='entrada' && !db.commits[active.draft.id] && !resumeId){
-    draft=active.draft;cursor=active.cursor;view='wizard';render();
+  const active=JSON.parse(sessionStorage.getItem(openCaseKey) || await readSnapshot(openCaseKey) || 'null');
+  render();
+  if(active?.user===guardName() && active?.draft?.data?.operacion==='entrada' && !db.commits[active.draft.id] && !resumeId){
+    draft=active.draft;cursor=active.cursor;view='wizard';
+    for(const r of draft.data.solicitudes_whatsapp||[])delete r.cancelling;
+    render();
     sendReadyRequests(draft);refreshPending();
   }else if(resumeId){
     sessionStorage.removeItem('caseta-regreso');
@@ -1849,3 +2035,115 @@ try {
     }
   }
 } catch(e) {app.innerHTML='<section class="panel"><h1>No se pudo abrir la demo</h1><p>'+esc(e.message)+'</p><p>Ejecuta el servidor local indicado en README.md; no abras el HTML directamente como archivo.</p></section>';}
+
+function enforceTagPolicy(d){
+  if(d.operacion!=='entrada')return;
+  if(M.cannotLend(d)){
+    d.entrega_tag='No';
+    d.motivo_sin_tag=d.destinos?.some(x=>x.bloqueado)?'Domicilio bloqueado':'Sin INE verificada';
+    d.sin_prestamo=true;
+    delete d.numero_tag;delete d.responsable_tag;delete d.conductor;
+  }else if(d.sin_prestamo){
+    delete d.entrega_tag;delete d.motivo_sin_tag;delete d.sin_prestamo;
+  }
+}
+function hasMovingPhoto(d){
+  return Photos.photoOf(d) || d.ficha_vehiculo?.foto || d.fotos_vehiculo?.length;
+}
+function evidenceEditor(exit){
+  const d=draft.data,source=db.entries.find(row=>row.id===d.ingreso_id)?.data;
+  const gallery=(items,prior)=>items.map(item=>'<figure><img data-vehicle-photo="'+esc(item.id)+'" alt="'+esc(item.categoria)+'"><figcaption>'+(prior?'Entrada · ':'')+esc(item.categoria)+(prior?'':' <button class="btn" type="button" data-remove-shot="'+esc(item.id)+'">Quitar</button>')+'</figcaption></figure>').join('');
+  const before=exit && source?[source.ficha_vehiculo?.foto,...source.fotos_vehiculo||[],Photos.photoOf(source)].filter(Boolean):[];
+  const items=exit?d.fotos_salida:d.fotos_vehiculo;
+  return '<section class="evidence"><div class="entry-photo-grid">'+gallery(before,true)+gallery(items||[],false)+'</div><label for="shot-kind">Vista</label><select id="shot-kind">'+
+    ['Frente','Trasera','Carga','Otra',...(exit?['Devolución']:[])].map(x=>'<option>'+x+'</option>').join('')+'</select><div class="entry-photo-grid"><button class="entry-photo-card entry-photo-new" data-shot-camera>'+photoIcon+'Tomar foto</button><label class="entry-photo-card entry-photo-new photo-file">'+galleryIcon+'Archivo<input type="file" accept="image/*" data-shot-file></label></div></section>';
+}
+async function addShot(load){
+  const owner=draft,key=current()[cursor].key,kind=app.querySelector('#shot-kind').value;
+  capture(current()[cursor]);
+  try{
+    const file=await load();
+    if(!file)return;
+    const photo=await Photos.preparePhoto(file,kind);
+    if(view!=='wizard'||owner!==draft||key!==current()[cursor].key)return;
+    const collection=owner.data.operacion==='salida'?'fotos_salida':'fotos_vehiculo';
+    (owner.data[collection] ||= []).push(photo);
+    recordChange(collection,photo.id,null);render(false);
+  }catch(e){if(owner===draft){error=e.message;render(false);}}
+}
+function tagPage(coto='Todos'){
+  const loans=db.tags.filter(t=>t.status!=='Devuelto').map(t=>({t,entry:db.entries.find(x=>x.id===t.entryId)})).filter(({entry})=>entry && (coto==='Todos'||entry.data.destinos.some(x=>x.coto===coto && entry.allowed.includes(x.id))));
+  return '<section class="panel"><div class="actions">'+button('Inicio','home')+'<h2>Tarjetones</h2></div><div class="record-filters">'+['Todos',...M.cotOS].map(x=>'<button class="btn" data-tags="'+x+'" aria-pressed="'+(x===coto)+'">'+x+'</button>').join('')+'</div>'+
+    (loans.map(({t,entry})=>{
+      const d=entry.data,who=t.responsible==='conductor'?d.conductor:d.personas.find(p=>p.id===t.responsible)?.nombre;
+      return '<article class="card"><strong>'+esc(t.number+' · '+who+' · '+t.status)+'</strong><p>'+esc(d.destinos.filter(x=>entry.allowed.includes(x.id)).map(M.destLabel).join(', '))+'</p><div class="actions">'+(entry.inside.length||entry.vehicleInside?'<button class="btn" data-exit="'+esc(entry.id)+'">Registrar salida</button>':'')+'<button class="btn primary" data-return="'+esc(t.id)+'">Recuperar tarjetón</button></div></article>';
+    }).join('')||'<p>Sin préstamos pendientes</p>')+'</section>';
+}
+function releaseTag(t){
+  const dialog=document.createElement('dialog');
+  dialog.innerHTML='<h2>Devolver '+esc(t.number)+'</h2><p>¿Recibiste el tarjetón y entregaste la identificación?</p><label class="btn photo-file">Foto opcional<input type="file" accept="image/*"></label><div class="actions"><button class="btn">Cancelar</button><button class="btn primary">Confirmar devolución</button></div><p role="alert"></p>';
+  app.append(dialog);dialog.showModal();
+  dialog.onclose=()=>dialog.remove();
+  const [cancel,ok]=dialog.querySelectorAll('button');
+  cancel.onclick=()=>dialog.close();
+  ok.onclick=async()=>{
+    ok.disabled=true;
+    try{
+      const file=dialog.querySelector('input').files[0];
+      const photo=file && await Photos.preparePhoto(file,'Devolución');
+      if(photo)await Photos.savePhoto({fotos_salida:[photo]});
+      if(!dialog.open || t.status==='Devuelto')return;
+      t.status='Devuelto';t.updated=M.now();
+      db.events.push({id:M.uid(),action:'recuperar_tag',entryId:t.entryId,tag:t.number,time:t.updated,vigilante:guardName(),foto:photo});
+      persist();dialog.close();render();
+    }catch(e){ok.disabled=false;dialog.querySelector('[role=alert]').textContent=e.message;}
+  };
+}
+function guardName(){
+  return globalThis.xover?.session?.user_login || JSON.parse(sessionStorage.getItem('neibora-caseta-google')||'null')?.username || JSON.parse(sessionStorage.getItem('server.neibora.com:user_login')||'null') || 'Vigilante Demo';
+}
+function guardControl(d){
+  return '<label class="check"><input type="checkbox" data-guard '+(d.vigilante===guardName()?'checked':'')+'> Vigilante · '+esc(guardName())+'</label>';
+}
+function canRegister(d){
+  return d.vigilante===guardName() && !d.solicitudes_whatsapp?.some(r=>r.cancelError||r.cancelling) && !d.grupo_edicion && !E.validate(flow,d,db,'entrada',catalog).length &&
+    (d.asunto!=='Movimiento de muebles'||hasMovingPhoto(d));
+}
+function fullReview(){
+  const d=draft.data,list=current(),dialog=stepsDialog(list,draft,cursor,catalog);
+  dialog.classList.add('full-review');
+  dialog.querySelector('h2').textContent='Resumen';
+  const footer=dialog.querySelector('footer');
+  footer.innerHTML=d.operacion==='entrada'?guardControl(d)+'<div data-submit-slot></div>':button('Cerrar','review-close');
+  if(d.operacion==='entrada'){
+    const rows=dialog.querySelector('.answer-rows');
+    if(Photos.photoOf(d))rows.insertAdjacentHTML('afterbegin',entryPhotoImage(Photos.photoOf(d)));
+    rows.insertAdjacentHTML('afterbegin','<div data-current-homes>'+homeRows(d)+'</div>');
+    rows.insertAdjacentHTML('beforeend','<button class="answer-row" data-answer-key="summary-final">Autorizaciones y cierre →</button>');
+    const update=()=>footer.querySelector('[data-submit-slot]').innerHTML=canRegister(d)?button('Registrar entrada','commit:entrada',true):'';
+
+    dialog.refreshSubmit=update;update();
+  }
+  app.append(dialog);Photos.showPhotos(dialog);dialog.showModal();
+  dialog.onclose=()=>{dialog.remove();render(false);};
+}
+function homeRows(d){
+  return (d.destinos||[]).map(dest=>{
+    const r=d.solicitudes_whatsapp?.findLast(x=>x.destinationId===dest.id && !obsolete(x));
+    const grant=d.autorizaciones?.find(a=>a.solicitud_id && a.solicitud_id===r?.id);
+    const approved=M.allowedDestinations(d).includes(dest);
+    const denied=grant?.resultado==='No autorizado';
+    const sent=r?.delivery?.includes('Enviado')||r?.delivery?.includes('Entrega confirmada');
+    const status=approved?(grant?.canal==='Llamada'?'Por teléfono':'Autorizado'):denied?'Rechazado':M.phoneOnly(d,dest)?'Solo teléfono':r?.apiError?'Reintentar':sent?'Enviado':r?.delivery || 'Pendiente';
+    const icon=approved?'M4 12l5 5L20 6':denied?'M6 6l12 12M18 6L6 18':sent?'M2 4h20v16H2z M2 4l10 9L22 4':'M12 6v6l4 3 M12 2a10 10 0 1 0 .1 0';
+    return '<div class="home-line"><span>'+esc(M.destLabel(dest))+' <b class="'+(denied?'danger':'')+'"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="'+icon+'"/></svg> '+esc(status)+'</b>'+esc([grant?.autoriza_nombre,grant?.autoriza_telefono].filter(Boolean).join(' · '))+'</span>'+
+      (dest.tipo_destino==='Domicilio'?dialLinks(dest,true):'')+'<button type="button" class="btn danger" aria-label="Quitar '+esc(M.destLabel(dest))+'" data-drop-home="'+esc(dest.id)+'">×</button></div>';
+  }).join('');
+}
+function dialLinks(dest,mini=false){
+  const cfg=[...flow.querySelectorAll('GrupoWhatsApp')].find(n=>n.getAttribute('coto')===dest.coto);
+  const phone=cfg?.getAttribute('telefono');
+  if(!/^\+52\d{10}$/.test(phone))return mini?'':'<p>Sin teléfono configurado</p>';
+  const pref=localStorage.getItem('caseta-dial')||cfg.getAttribute('preferido')||'tel';
+  return '<div class="dials">'+['tel','wa'].map(k=>'<a class="btn '+(k===pref?'primary preferred ':'')+(!mini && k==='tel'?'call-home':'')+'" data-dial="'+k+'" href="'+(k==='tel'?'tel:'+phone:'https://wa.me/'+phone.slice(1))+'" '+(k==='wa'?'target="_blank" rel="noopener noreferrer"':'')+' aria-label="'+(k==='tel'?'Llamar tradicional':'Abrir WhatsApp para llamar')+' · '+esc(M.destLabel(dest))+'">'+(mini?'':'Llamar ')+(k==='tel'?'Tel':'WA')+'</a>').join('')+'</div>';
+}

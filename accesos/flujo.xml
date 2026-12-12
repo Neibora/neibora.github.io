@@ -78,8 +78,8 @@
     <Campo tipo="texto" etiqueta="Detalle de ubicación (opcional)" name="detalle_destino" condicion_tipo_destino="!Domicilio"/>
     <Aviso condicion_tipo_destino="Todo este coto"><p>Este alcance cubre solo el coto seleccionado y requiere respaldo verificado de su administración.</p></Aviso>
   </Grupo>
-  <Grupo nombre="Foto de entrada" condicion_operacion="entrada">
-    <Campo tipo="foto_entrada" etiqueta="Foto de entrada" name="foto_entrada"/>
+  <Grupo nombre="Foto de bitácora" condicion_operacion="entrada">
+    <Campo tipo="foto_entrada" etiqueta="Foto de bitácora" name="foto_entrada"/>
   </Grupo>
   <Grupo nombre="Captura inicial" condicion_necesita_identificacion="Sí">
     <Campo tipo="captura" etiqueta="Identifica a la persona" name="captura_inicial" obligatorio="true" omitir_existente="personas.nombre"/>
@@ -116,10 +116,11 @@
     <Campo tipo="si_no" etiqueta="¿El formato corresponde al domicilio y movimiento y fue verificado?" name="verificado" obligatorio="true"/>
   </Grupo>
   <Grupo nombre="Tag temporal" condicion_necesita_identificacion="Sí">
-    <Campo tipo="si_no" etiqueta="¿Se entrega un tag temporal?" name="entrega_tag" obligatorio="true"/>
-    <Campo tipo="catalogo" catalogo="tags" etiqueta="Selecciona un tag disponible" name="numero_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
-    <Campo tipo="catalogo" catalogo="personas" etiqueta="Responsable del préstamo temporal" name="responsable_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
-    <Campo tipo="texto" etiqueta="Motivo de ingreso sin tag temporal" name="motivo_sin_tag" condicion_entrega_tag="No" obligatorio="true"/>
+    <Campo tipo="si_no" etiqueta="¿Prestar tarjetón?" name="entrega_tag" obligatorio="true"/>
+    <Campo tipo="catalogo" catalogo="tags" etiqueta="Tarjetón disponible" name="numero_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
+    <Campo tipo="catalogo" catalogo="personas" etiqueta="¿A quién se asigna el tarjetón?" name="responsable_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
+    <Campo tipo="texto" etiqueta="Nombre del conductor" name="conductor" condicion_entrega_tag="Sí" condicion_responsable_tag="conductor" obligatorio="true"/>
+    <Campo tipo="texto" etiqueta="Motivo sin tarjetón" name="motivo_sin_tag" condicion_entrega_tag="No" obligatorio="true"/>
     <Descripcion><p>Se registra un préstamo temporal. La entrega permanente de tags corresponde a otro proceso.</p></Descripcion>
   </Grupo>
   <Grupo nombre="Autorizaciones" name="autorizaciones" repetible="true" minimo="1" maximo="20" condicion_necesita_autorizacion="Sí" etiqueta_agregar="Agregar respaldo" etiqueta_listo="Autorizaciones listas">
@@ -144,8 +145,9 @@
     <Campo tipo="checklist" catalogo="personas_dentro" etiqueta="¿Qué personas identificadas salen?" name="personas_salen" condicion_nombres_dentro="Sí"/>
     <Campo tipo="conteo_grupo" etiqueta="¿Cuántos salen?" name="grupo_salen" condicion_grupo_dentro="Sí" obligatorio="true"/>
     <Campo tipo="si_no" etiqueta="¿Sale también el vehículo?" name="vehiculo_sale" condicion_vehiculo_dentro="Sí" obligatorio="true"/>
-    <Campo tipo="si_no" etiqueta="¿Se devuelve el tag temporal?" name="devolvio_tag" condicion_tenia_tag="Sí" obligatorio="true"/>
+    <Campo tipo="si_no" etiqueta="¿Recibiste el tarjetón y devolviste la identificación?" name="devolvio_tag" condicion_tenia_tag="Sí" obligatorio="true"/>
     <Campo tipo="texto" etiqueta="Incidencia / seguimiento del tag" name="incidencia_tag" condicion_tenia_tag="Sí" condicion_devolvio_tag="No" obligatorio="true"/>
+    <Campo tipo="fotos_salida" etiqueta="Fotos de salida" name="fotos_salida" condicion_requiere_fotos="Sí"/>
     <Campo tipo="texto" etiqueta="Incidencias de la salida (opcional)" name="incidencias"/>
     <Campo tipo="si_no" etiqueta="¿El movimiento físico ya ocurrió sin respaldo completo?" name="hechos_ocurridos" condicion_tipo_salida="!Salida normal" obligatorio="true"/>
     <Campo tipo="texto" etiqueta="Describe los hechos y la incidencia; esto no autoriza el movimiento" name="incidencia_hechos" condicion_hechos_ocurridos="Sí" obligatorio="true"/>
@@ -171,7 +173,7 @@
   <Acciones>
     <Accion id="pendiente" etiqueta="Guardar pendiente" condicion_operacion="entrada|salida|llamada"/>
     <Accion id="denegacion" etiqueta="Registrar denegación" condicion_operacion="entrada|salida|llamada"/>
-    <Accion id="entrada" etiqueta="Confirmar entrada" condicion_operacion="entrada"/>
+    <Accion id="entrada" etiqueta="Registrar entrada" condicion_operacion="entrada"/>
     <Accion id="entrada" etiqueta="Confirmar entrada ordinaria" condicion_operacion="emergencia" condicion_emergencia_activa="No"/>
     <Accion id="salida" etiqueta="Confirmar salida" condicion_operacion="salida"/>
     <Accion id="hechos" etiqueta="Registrar salida física e incidencia" condicion_operacion="salida" condicion_hechos_ocurridos="Sí"/>
