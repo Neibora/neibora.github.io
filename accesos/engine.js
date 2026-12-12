@@ -76,6 +76,7 @@ export function steps(flow,d,db,initialize=true) {
       }
       out.push({key:name+'.manage',group:g,collection:name,manage:true});
     } else for(const f of groupFields(g)) {
+      if(f.getAttribute('omitir_existente')==='responsable_principal' && (!d.responsable_tag || d.responsable_tag===d.personas?.[0]?.id))continue;
       if(f.getAttribute('omitir_existente')==='personas.nombre' && !d.captura_inicial && present(d.personas?.[0]?.nombre) &&
         (d.operacion!=='entrada' || d.pase_qr || present(d.personas[0].identificacion)))continue;
       if(f.getAttribute('omitir_captura')==='true' && d.captura_inicial && present(d[f.getAttribute('name')]))continue;
@@ -161,6 +162,9 @@ export function setAnswer(flow,d,db,step,value) {
       }
     }
   }
+  if(name==='responsable_tag' && target[name]!==value || name==='entrega_tag' && value!=='Sí'){
+    delete d.identificacion_tag;delete d.conductor;
+  }
   target[name]=value;
   if(name==='captura_inicial' && value) {
     d.personas ||= [{id:uid()}];
@@ -208,6 +212,7 @@ export function setAnswer(flow,d,db,step,value) {
 export function fieldError(step,options=[]) {
   const f=step.field,name=f.getAttribute('name'),value=step.local[name];
   if(name==='grupo' && step.local.grupo_edicion) return groupProblem({...step.local,grupo:step.local.grupo_edicion},false) || 'Confirma el conteo del grupo y continúa.';
+  if(name==='identificacion_tag' && (value?.responsable!==step.local.responsable_tag || !(value?.foto || (value?.tipo && value?.name?.trim()))))return 'Toma una foto o indica nombre y tipo de identificación.';
   if(f.getAttribute('obligatorio')==='true' && !present(value)) return 'Selecciona o completa esta respuesta.';
   if(!present(value)) return '';
   if(f.getAttribute('tipo')==='conteo_grupo')return groupProblem(step.local, name==='grupo_salen');

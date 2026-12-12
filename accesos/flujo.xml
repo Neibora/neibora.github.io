@@ -123,7 +123,7 @@
     <Campo tipo="si_no" etiqueta="¿Prestar tarjetón?" name="entrega_tag" obligatorio="true"/>
     <Campo tipo="catalogo" catalogo="tags" etiqueta="Tarjetón disponible" name="numero_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
     <Campo tipo="catalogo" catalogo="personas" etiqueta="¿A quién se asigna el tarjetón?" name="responsable_tag" condicion_entrega_tag="Sí" obligatorio="true"/>
-    <Campo tipo="texto" etiqueta="Nombre del conductor" name="conductor" condicion_entrega_tag="Sí" condicion_responsable_tag="conductor" obligatorio="true"/>
+    <Campo tipo="texto" etiqueta="Identificación del responsable" name="identificacion_tag" condicion_entrega_tag="Sí" omitir_existente="responsable_principal" obligatorio="true"/>
     <Campo tipo="texto" etiqueta="Motivo sin tarjetón" name="motivo_sin_tag" condicion_entrega_tag="No" obligatorio="true"/>
     <Descripcion><p>Se registra un préstamo temporal. La entrega permanente de tags corresponde a otro proceso.</p></Descripcion>
   </Grupo>
