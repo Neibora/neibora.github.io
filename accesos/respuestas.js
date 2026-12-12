@@ -28,10 +28,10 @@ function answerFor(step, data, catalog) {
   return values.map(v=>choices.find(option=>option.value===v)?.label||String(v)).join(', ');
 }
 
-export function stepsTrigger(steps,draft,catalog){
-  const answers=steps.map(step=>answerFor(step,draft.data,catalog)).filter(value=>value!==null);
-  const progress=Math.round(100*answers.filter(Boolean).length/Math.max(1,answers.length));
-  return '<button type="button" style="--done:'+progress+'%" class="btn steps-trigger" data-act="steps" aria-haspopup="dialog">Pasos <small>'+answers.filter(Boolean).length+' / '+answers.length+'</small></button>';
+export function stepsTrigger(steps,cursor){
+  const position=Math.min(cursor+1,steps.length);
+  const progress=Math.round(100*position/Math.max(1,steps.length));
+  return '<button type="button" style="--done:'+progress+'%" class="btn steps-trigger" data-act="steps" aria-haspopup="dialog">Paso '+position+' de '+steps.length+'</button>';
 }
 
 export function stepsDialog(steps, draft, cursor, catalog){

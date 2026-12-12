@@ -9,7 +9,7 @@ import {destLabel} from './model.js';
 import {readDemoPass} from '/scanner/demo-qr.js?v=caseta-placas-cotos-4';
 
 // The reader owns a candidate until the guard accepts the review.
-export function openPassReader(host, {begin, describe, onBackground, onPartial, initialPhoto, autoStart = false, initialCapture = {}, scope = 'registro'}) {
+export function openPassReader(host, {begin, describe, onPhoto, onBackground, onPartial, initialPhoto, autoStart = false, initialCapture = {}, scope = 'registro'}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'qr-reader';
   dialog.setAttribute('aria-labelledby', 'qr-title');
@@ -199,6 +199,7 @@ export function openPassReader(host, {begin, describe, onBackground, onPartial, 
       if(!blob?.size || blob.size>24*1024*1024)throw Error('Elige una imagen o texto de hasta 24 MB.');
       const isText=blob.type==='text/plain' || /\.txt$/i.test(blob.name || '');
       if(!isText){
+        onPhoto?.(blob);
         frozen.src=freezeUrl=URL.createObjectURL(blob);
         frozen.hidden=false;stopCamera();
       }

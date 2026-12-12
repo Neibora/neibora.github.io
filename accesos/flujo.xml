@@ -96,7 +96,11 @@
     <Descripcion><p>Solo revisión visual; no se solicita fotografía, copia ni retención de identificación.</p></Descripcion>
   </Grupo>
   <Grupo nombre="Grupo que entra" condicion_operacion="entrada">
-    <Campo tipo="conteo_grupo" etiqueta="¿Cuántos entran?" name="grupo" obligatorio="true"/>
+    <Campo tipo="conteo_grupo" etiqueta="¿Quiénes entran?" name="grupo" obligatorio="true">
+      <Opcion valor="mascotas">Mascota</Opcion>
+      <Opcion valor="ninos">Niño</Opcion>
+      <Opcion valor="adultos">Adulto</Opcion>
+    </Campo>
     <Descripcion><p>Incluye a la persona titular y a sus acompañantes. Cuenta las mascotas por separado.</p></Descripcion>
   </Grupo>
   <Grupo nombre="Vehículo" condicion_necesita_identificacion="Sí">

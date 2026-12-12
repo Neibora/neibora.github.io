@@ -66,6 +66,7 @@ export function draftFromPass(flow, original, db, pass, edits = {}) {
   if (primary.nombre !== name) delete primary.identificacion_verificada;
   if (differentPerson) {
     if (d.pase_qr && (d.pase_qr.referencia !== pass.reference || d.pase_qr.emisor_id !== pass.issuerId)) {
+      delete d.integrantes;
       delete d.grupo;
       delete d.grupo_edicion;
     }

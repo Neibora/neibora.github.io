@@ -518,3 +518,18 @@ dialog.full-review[open]{display:flex;flex-direction:column;inset:0;width:100%;m
  .home-line{gap:2px;font-size:.77rem}
  .question>label,.question input,.question select{margin-block:4px}
 }
+
+.party{display:grid;gap:8px;min-width:0}
+.party-tools,.party-row{display:grid;gap:6px;align-items:center}
+.party-tools{grid-template-columns:repeat(4,minmax(0,1fr))}
+.party .btn{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:48px;padding:6px 2px;gap:3px;font-size:clamp(12px,3vw,15px)}
+.party .btn svg,.party img{width:24px;height:24px;object-fit:cover;border-radius:4px}
+.party-tools .btn{min-height:62px}
+.party-row{grid-template-columns:minmax(0,1fr) 58px 46px;border-top:1px solid #ceddd7;padding-top:6px}
+.party-row .danger{font-size:22px}
+.party-row [contenteditable]{padding:5px 2px;border-bottom:1px solid #abc5bc;overflow-wrap:anywhere;min-height:32px;font-size:16px}
+.party-row [contenteditable]:empty:before{content:"Nombre";color:#59706a}
+.party-row [contenteditable]:focus-visible{outline:2px solid #176659}
+
+.party-row select{min-height:32px;font-size:14px;padding:3px 5px;margin:3px 0 0}
+.party-tools{position:sticky;top:0;background:white;z-index:1}

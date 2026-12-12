@@ -29,7 +29,7 @@ export async function clearSavedPhotos() {
 }
 export async function savePhoto(data) {
   for (const id of new Set([photoOf(data)?.id,data.ficha_vehiculo?.foto?.id,data.foto_objeto?.id,
-    ...[...data.fotos_entrada||[],...data.fotos_salida||[],...data.fotos_vehiculo||[]].map(photo=>photo.id)])) {
+    ...(data.integrantes||[]).map(r=>r.foto?.id),...[...data.fotos_entrada||[],...data.fotos_salida||[],...data.fotos_vehiculo||[]].map(photo=>photo.id)])) {
     const blob = pending.get(id);
     if (blob) await storage('readwrite', store => store.put(blob, id));
   }
