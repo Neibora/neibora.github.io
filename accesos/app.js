@@ -2234,7 +2234,17 @@ function releaseTag(t){
   };
 }
 function guardName(){
-  return globalThis.xover?.session?.user_login || JSON.parse(sessionStorage.getItem('neibora-caseta-google')||'null')?.username || JSON.parse(sessionStorage.getItem('server.neibora.com:user_login')||'null') || 'Vigilante Demo';
+  const google=JSON.parse(sessionStorage.getItem('neibora-caseta-google')||'null');
+  if(google?.username && google.token)return google.username;
+  const session=globalThis.xover?.session;
+  if(session?.user_login && session.id_token)return session.user_login;
+  const hosts=['server.neibora.com'];
+  if(location.hostname==='neibora.panax.io')hosts.push(location.host);
+  for(const host of hosts){
+    const login=JSON.parse(sessionStorage.getItem(host+':user_login')||'null');
+    if(login && login!=='guest' && sessionStorage.getItem(host+':authorization'))return login;
+  }
+  return 'Vigilante Demo';
 }
 function guardControl(d){
   return '<label class="check"><input type="checkbox" data-guard '+(d.vigilante===guardName()?'checked':'')+'> Vigilante · '+esc(guardName())+'</label>';

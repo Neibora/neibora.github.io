@@ -17,7 +17,7 @@ const canonical = new Map([
   ['/accesos/ine-ocr.js','/accesos/ine-ocr.js?v=caseta-cotejo-28'],
   ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-turno-38'],
   ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-turno-38'],
-  ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-sesion-33'],
+  ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-sync-39'],
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);
 for (const file of [
