@@ -1,5 +1,5 @@
 import {stepHistory} from './historial.js';
-import {photoNotice,configure} from './configuracion.js';
+import {photoNotice,configure,device,presence} from './configuracion.js?v=caseta-equipo-44';
 import {members,counts,memberPanel} from './integrantes.js?v=caseta-grupo-40';
 const readingMembers=new WeakMap();
 import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-39';
@@ -2271,9 +2271,32 @@ try {
   }
   flow=E.parseFlow(await response.text());W.policyFromFlow(flow);
 
+  const handoff=sessionStorage.getItem('caseta-retomar-equipo');
+  sessionStorage.removeItem('caseta-retomar-equipo');
   const resumeId=sessionStorage.getItem('caseta-regreso');
   const active=JSON.parse(sessionStorage.getItem(openCaseKey) || await readSnapshot(openCaseKey) || 'null');
-  if(W.policyFromFlow(flow).mode==='real')startSync();
+  const beginSync=W.policyFromFlow(flow).mode==='real'?startSync():null;
+  let handoffError='';
+  if(validId(handoff)){
+    if(active?.user===guardName() && active?.draft && !db.commits[active.draft.id] || resumeId){
+      handoffError='Pausa la visita abierta antes de retomar otra.';
+    }else try{
+      const {case:row}=await W.casetaApi('v2/cases/'+handoff);
+      if(row?.visitId?.toLowerCase()!==handoff || row.state!=='draft'||!validId(row.data?.visitId)||!row.data.destinations?.length)throw Error();
+      const existing=db.drafts.find(x=>x.data.caso_id===row.data.visitId.toLowerCase() && !x.remoteCase);
+      if(existing)throw Error('Esta visita ya está en tus pendientes. Retómala desde ahí.');
+      incoming=true;
+      await receiveCase(row,true);
+      const source=pendingRecords().find(x=>x.id===handoff && x.remoteCase && x.data.syncCases?.[row.cotoId]?.version===row.version);
+      if(!source)throw Error();
+      start('entrada',source.data);
+      draft.sourceDraft=source.id;
+      cursor=Math.max(0,current().findIndex(step=>step.key==='captura_inicial'));
+      render();rememberCase();
+    }catch(e){handoffError=e.message.startsWith('Esta visita ya')?e.message:'Registro no disponible. Actualiza los pendientes.';}
+    finally{incoming=false;}
+  }
+  beginSync?.();
   render();
   if(active?.user===guardName() && active?.draft?.data?.operacion==='entrada' && !db.commits[active.draft.id] && !resumeId){
     draft=active.draft;cursor=active.cursor;view='wizard';
@@ -2294,6 +2317,10 @@ try {
       const detail=app.querySelector('#menu-detail');
       if(detail)detail.value=destinationMenu?.detail || '';
     }
+  }
+  if(handoffError){
+    const notice=document.createElement('p');notice.setAttribute('role','alert');
+    notice.textContent=handoffError;app.prepend(notice);
   }
   }
 } catch(e) {app.innerHTML='<section class="panel"><h1>No se pudo abrir la demo</h1><p>'+esc(e.message)+'</p><p>Ejecuta el servidor local indicado en README.md; no abras el HTML directamente como archivo.</p></section>';}
@@ -2442,6 +2469,7 @@ function redrawQueue(){
 function startSync(){
   const account=guardName();
   if(account==='Vigilante Demo'||account==='guest')return;
+  presence(W.casetaApi);
   const options={api:W.casetaApi,account,storage:localStorage};
   withdrawals=withdrawalQueue({...options,onChange:withdrawalResult});
   feed=synchronize({...options,onCase:receiveCase,onRequest:receiveDecision,
@@ -2454,7 +2482,7 @@ function startSync(){
   window.addEventListener('online',()=>{void withdrawals.flush(true);void feed.pull();});
   window.addEventListener('focus',()=>void feed.pull());
   window.addEventListener('pagehide',event=>{if(!event.persisted)feed.stop();});
-  void feed.pull();void withdrawals.flush();
+  return ()=>{void feed.pull();void withdrawals.flush();};
 }
 function pickFields(source,keys){
   return Object.fromEntries(keys.split(' ').filter(k=>['string','boolean','number'].includes(typeof source?.[k])).map(k=>[k,source[k]]));
@@ -2462,6 +2490,10 @@ function pickFields(source,keys){
 function sharedForm(d,homes){
   // Whitelist business fields. Never copy credentials, photo references, documents or grants.
   const form=pickFields(d,'tipo_persona detalle_tipo asunto detalle_asunto movimiento_muebles movimiento_vehiculo trabajo_servicio medio_ingreso placas tiene_placas descripcion_vehiculo entrega_tag numero_tag responsable_tag conductor motivo_sin_tag');
+  for(const field of ['equipoOrigen','equipoActual']){
+    const value=d[field];
+    if(validId(value?.id)&&typeof value.nombre==='string')form[field]={id:value.id,nombre:value.nombre.slice(0,48)};
+  }
   form.personas=(d.personas||[]).slice(0,30).map(p=>pickFields(p,'id nombre empresa identificacion'));
   form.destinos=homes.map(home=>pickFields(home,'id coto calle tipo_destino domicilio detalle_destino bloqueado'));
   if(Array.isArray(d.integrantes))form.integrantes=d.integrantes.slice(0,198).filter(r=>validId(r?.id)&&M.groupCategories.includes(r.tipo)).map(r=>pickFields(r,'id tipo nombre identificacion'));
@@ -2484,6 +2516,12 @@ function publishCase(d,state,entry){
     const closed=state==='closed'||!requests.length;
     const data={visitId:d.caso_id,destinations:closed?[]:requests.map(r=>({requestId:r.serverId,revision:r.serverRevision,domicile:r.payload.domicile}))};
     if(!closed){
+      if(!d.equipoOrigen && !d.remoteCase && !meta.version && !meta.signature)d.equipoOrigen=device();
+      data.form=sharedForm(d,requests.map(r=>d.destinos.find(x=>x.id===r.destinationId)));
+      // Merely opening an imported record must not claim its origin or rewrite it.
+      const previous=meta.signature && JSON.parse(meta.signature);
+      if(previous?.state===state && !entry && JSON.stringify(previous.data)===JSON.stringify(data))continue;
+      d.equipoActual=device();
       data.form=sharedForm(d,requests.map(r=>d.destinos.find(x=>x.id===r.destinationId)));
       if(entry){
         data.entry=pickFields(entry,'id status created updated vehicleInside');
@@ -2548,7 +2586,7 @@ async function receiveCase(row,force=false){
   const coto=M.cotOS.find(x=>searchable(x)===row.cotoId);
   if(!coto || !['draft','active','closed'].includes(row.state))return;
   const currentOwner=view==='wizard' && draft.data.caso_id===visit?draft:null;
-  const stored=db.drafts.find(x=>x.data.caso_id===visit && x.data.syncCases?.[row.cotoId]?.id===id);
+  const stored=db.drafts.find(x=>x.data.caso_id===visit && (!x.remoteCase||x.user===guardName()) && x.data.syncCases?.[row.cotoId]?.id===id);
   const owner=currentOwner || stored;
   const meta=owner?.data.syncCases?.[row.cotoId];
   if(meta && meta.id!==id)return;
@@ -2583,6 +2621,7 @@ async function receiveCase(row,force=false){
   }
   if(db.entries.some(e=>e.data.caso_id===visit))return;
   const data={...form,operacion:'entrada',caso_id:visit,destinos_confirmados:true,autorizaciones:[],remoteCase:id};
+  data.captura_inicial={...captureDefaults(data),revisado:false};
   // Rebuild local correlation only. Imported cases can never enqueue messages from a feed.
   W.prepareRequests(data,visit,{policy:W.policyFromFlow(flow)});
   if(data.solicitudes_whatsapp.length!==form.destinos.length)return;
@@ -2592,7 +2631,7 @@ async function receiveCase(row,force=false){
     const serverId=ref.requestId.toLowerCase();
     Object.assign(r,{id:serverId,requestId:serverId,serverId,serverRevision:ref.revision,apiAccepted:true,submitted:true,
       status:'Esperando respuesta',payload:{...body,requestId:serverId,revision:ref.revision}});
-    const response=await readRequest(serverId);
+    const response=await W.casetaApi('v2/requests/'+serverId);
     const req=response.request;
     if(req.removed || (req.decision==='cancelled' && req.decision_source!=='whatsapp')||Number(req.revision)!==ref.revision)return;
     applyReply({data},r,req);

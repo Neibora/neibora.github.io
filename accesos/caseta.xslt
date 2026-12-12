@@ -15,7 +15,7 @@
         <link rel="stylesheet" href="/accesos/main-fullscreen.css"/>
         <link rel="stylesheet" href="/accesos/styles.css?v=caseta-pwa-41"/>
         <script src="/accesos/main-fullscreen.js" defer="defer"></script>
-        <script type="module" src="/accesos/app.js?v=caseta-realtime-43"></script>
+        <script type="module" src="/accesos/app.js?v=caseta-equipo-44"></script>
         <meta name="theme-color" content="#155e53"/>
         <meta name="apple-mobile-web-app-title" content="Caseta"/>
         <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -43,6 +43,7 @@
       <nav aria-label="Mapa del sitio">
         <a class="portal-nav" href="/portal/">Centro de operaciones</a>
         <ul><xsl:call-template name="caseta-sitemap-entry"/></ul>
+        <a class="btn" href="./verificar-sync.html">Sincronización</a>
         <button type="button" id="caseta-settings" class="btn">Configuración</button>
         <button type="button" id="install-caseta" class="btn primary" hidden="hidden">Instalar Caseta</button>
       </nav>

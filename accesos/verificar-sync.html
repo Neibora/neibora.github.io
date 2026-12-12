@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Pendientes de casetas · Neibora</title>
+<link rel="stylesheet" href="./styles.css?v=caseta-pwa-41">
+<style>
+main.monitor{max-width:1080px;margin:auto;padding:clamp(12px,3vw,32px);overflow-wrap:anywhere}
+.monitor header,.tools,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.monitor h1{font-size:clamp(22px,4vw,32px);margin:6px 0}
+.monitor h2{font-size:18px;margin:0}
+.monitor small,.monitor time{font-size:13px;color:var(--muted)}
+.monitor .tools{margin:16px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.tools label{font-size:13px;font-weight:650;margin:0}
+.tools select,.tools input{width:100%;margin:4px 0 0;min-height:46px;font-size:16px}
+.monitor article{padding:16px;background:white;border:1px solid var(--line);border-radius:16px;display:grid;gap:10px;align-content:start;min-width:0}
+.monitor .home{border-top:1px solid var(--line);padding-top:10px}
+.monitor .state{font-size:13px;font-weight:700;background:#fff2da;color:#704807;padding:5px 9px;border-radius:8px}
+.monitor .approved{color:#105648;background:#e0f4ea}
+.monitor .denied{color:#8f2635;background:#feedef}
+#rows{display:grid;gap:12px;margin-top:14px}
+#connection{font-size:14px;color:var(--green)}
+.monitor [hidden]{display:none}
+@media(min-width:760px){#rows{grid-template-columns:repeat(2,minmax(0,1fr))}.monitor .tools{grid-template-columns:1fr 1fr 1.25fr auto}}
+</style></head><body>
+<main class="monitor">
+<header><div><div class="eyebrow">Casetas · Solo lectura</div><h1>Pendientes</h1></div>
+<a class="btn" href="./">Volver a Caseta</a></header>
+<div id="login"></div>
+<section id="board" hidden>
+<div class="line"><span id="connection" role="status">Conectando…</span><button class="btn" id="change">Cambiar cuenta</button></div>
+<details id="devices"><summary>Equipos activos</summary></details>
+<div class="tools">
+<label>Equipo de origen<select id="station"><option value="">Todas</option></select></label>
+<label>Coto de destino<select id="coto"><option value="">Todos</option></select></label>
+<label>Buscar<input id="search" type="search" placeholder="Folio o domicilio"></label>
+<button class="btn" id="refresh">Actualizar</button>
+</div>
+<div class="line"><strong id="count" aria-live="polite"></strong><small id="account"></small></div>
+<div id="rows"></div>
+</section></main>
+<script type="module" src="./monitor.js?v=1"></script>
+</body></html>
