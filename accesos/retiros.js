@@ -39,6 +39,14 @@ export function withdrawalQueue({api,storage,account,onChange,uuid=()=>crypto.ra
         if(reply.removed!==true || reply.requestId?.toLowerCase()!==job.id)throw Error('Retiro sin confirmar');
         result={removed:true,revocation:reply.revocation?.state||'unknown'};
       }catch(error){
+        if(error.status===409){
+          // Only retire the stale local operation. Never retry against a replacement revision.
+          const {request}=await api('v2/'+path);
+          if(!job.visit || request?.request_id?.toLowerCase()!==job.id ||
+             request.visit_id?.toLowerCase()!==job.visit || !Number.isSafeInteger(request.revision) ||
+             request.revision<=job.revision)throw error;
+          result={superseded:true};
+        }else{
         if(error.status!==404)throw error;
         // Old servers only support revoking the decision. Never cancel a newer revision.
         const {request}=await api(path);
@@ -48,6 +56,7 @@ export function withdrawalQueue({api,storage,account,onChange,uuid=()=>crypto.ra
           if(confirmation.request?.decision!=='cancelled')throw error;
         }
         result={removed:true,revocation:'unsupported'};
+        }
       }
       if(result.revocation==='pending')storage.setItem(receipts+job.id,JSON.stringify(job));
       storage.removeItem(key);

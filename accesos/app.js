@@ -3,7 +3,7 @@ import {photoNotice,configure} from './configuracion.js';
 import {members,counts,memberPanel} from './integrantes.js?v=caseta-grupo-40';
 const readingMembers=new WeakMap();
 import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-39';
-import {withdrawalQueue} from './retiros.js?v=caseta-sync-39';
+import {withdrawalQueue} from './retiros.js?v=caseta-realtime-43';
 let feed,withdrawals,syncState={},syncNote='',incoming=false;
 import * as M from './model.js';
 import * as E from './engine.js?v=caseta-turno-38';
@@ -96,8 +96,9 @@ function applyReply(owner,r,row){
    forgetDestination(owner.data,r.destinationId);return;
  }
  const prior=owner.data.autorizaciones?.find(a=>a.solicitud_id===r.id && a.simulation===false);
+ const withdrawn=row.decision==='cancelled' && row.decision_source==='whatsapp';
  const expected={approved:'Autorizado',denied:'No autorizado'}[row.decision];
- if(expected && !prior && ['Autorizado','No autorizado','Resuelta por llamada'].includes(r.status))r.status='Esperando respuesta';
+ if(expected && !prior && ['Autorizado','No autorizado','Resuelta por llamada','Autorización retirada'].includes(r.status))r.status='Esperando respuesta';
  if(prior && prior.resultado!==expected){
   owner.data.autorizaciones=owner.data.autorizaciones.filter(a=>a.solicitud_id!==r.id);
   delete owner.data.alcance_limitado;
@@ -120,6 +121,10 @@ function applyReply(owner,r,row){
       if(!grant.autoriza_nombre && grant.operador)grant.autoriza_nombre='Guardia '+grant.operador;
     }
   }
+ }else if(withdrawn){
+   r.status='Autorización retirada';
+   delete r.expired;
+   delete owner.data.alcance_limitado;
  }else if(row.decision==='cancelled'){
    r.status='Cancelada';r.cancelledOnServer=true;
 
@@ -194,6 +199,22 @@ function forgetDestination(d,id){
 }
 function pendingRemoval(d){return withdrawals?.pending().some(job=>job.visit===d.caso_id);}
 async function withdrawalResult(job,result){
+ if(result.superseded){
+   for(const owner of matchingOwners()){
+     const d=owner.data;
+     if(d.caso_id!==job.visit)continue;
+     const old=d.solicitudes_whatsapp?.find(x=>x.serverId===job.id && x.serverRevision===job.revision);
+     if(old){
+       old.cancelledOnServer=true;
+       old.status='Invalidada por cambios';
+       d.autorizaciones=(d.autorizaciones||[]).filter(a=>a.solicitud_id!==old.id);
+       delete d.alcance_limitado;
+     }
+     if(owner===draft || draft?.data?.caso_id!==job.visit)publishCase(d,'draft');
+     updateRemoteUI(owner);
+   }
+   return;
+ }
  syncNote=!result.removed?'Retiro pendiente':({revoked:'Solicitud retirada · WhatsApp aceptó el borrado',pending:'Solicitud retirada · borrado de WhatsApp pendiente',not_needed:'Solicitud retirada'})[result.revocation] || 'Solicitud retirada · borrado de WhatsApp sin confirmar';
  if(result.receipt){displaySync();return;}
  const affected=matchingOwners().findLast(o=>o.data.caso_id===job.visit);
@@ -255,7 +276,7 @@ function refreshPending(force=false){
  }
  if(view!=='wizard')return;
  for(const r of draft.data.solicitudes_whatsapp || []){
-  if(r.simulation!==false || !r.submitted || !r.serverId || obsolete(r) || r.expired || draft.data.autorizaciones?.some(a=>a.solicitud_id===r.id))continue;
+  if(r.simulation!==false || !r.submitted || !r.serverId || obsolete(r) || r.expired)continue;
   if(force!==true && Date.now()-(r.lastChecked || 0)<(feed?.connected?30000:4000))continue;
   r.lastChecked=Date.now();void contactGroup(draft,r,true);
  }
@@ -401,6 +422,7 @@ function decisionLabel(grant){
 }
 function deliveryLabel(r){
   if(r?.expired)return 'Solicitud vencida';
+  if(r?.status==='Autorización retirada')return 'Autorización retirada';
   if(r?.delivery?.includes('Enviado')||r?.delivery?.includes('Entrega confirmada'))return 'Solicitud enviada';
   return r?.apiError?'Sin actualizar':r?.delivery||'Pendiente';
 }
@@ -1235,16 +1257,17 @@ function refreshPaused(){
   for(const row of pendingRecords()){
     if(view==='wizard' && draft.sourceDraft===row.id)continue;
     for(const request of row.data.solicitudes_whatsapp||[]){
-      if(request.simulation!==false || !request.submitted || !request.serverId || obsolete(request) || request.expired || row.data.autorizaciones?.some(a=>a.solicitud_id===request.id))continue;
+      if(request.simulation!==false || !request.submitted || !request.serverId || obsolete(request) || request.expired)continue;
       if(Date.now()-(request.lastChecked||0)<(feed?.connected?30000:4500))continue;
       const key='request:'+request.serverId;
       if(activeTransfers.has(key))continue;
       activeTransfers.add(key);
       request.lastChecked=Date.now();
+      const epoch=request.decisionEpoch;
       readRequest(request.serverId).then(result=>{
         const owner=db.drafts.find(item=>item.id===row.id);
         const r=owner?.data.solicitudes_whatsapp?.find(item=>item.id===request.id && item.serverRevision===request.serverRevision);
-        if(!r || obsolete(r) || (view==='wizard' && draft.sourceDraft===owner.id))return;
+        if(!r || r.decisionEpoch!==epoch || obsolete(r) || (view==='wizard' && draft.sourceDraft===owner.id))return;
         const before=[r.status,r.delivery,r.apiAccepted,r.apiError].join('|');
         applyReply(owner,r,result.request);
         if(before!==[r.status,r.delivery,r.apiAccepted,r.apiError].join('|')){
@@ -2456,6 +2479,8 @@ function publishCase(d,state,entry){
   }
   for(const [cotoId,meta] of Object.entries(byCoto)){
     const requests=accepted.filter(r=>(!entry || entry.allowed.includes(r.destinationId)) && r.payload?.cotoId===cotoId && d.destinos?.some(x=>x.id===r.destinationId));
+    // A replacement request may still be awaiting acceptance while the guard edits the form.
+    if(state==='draft' && !requests.length && d.destinos?.some(x=>searchable(x.coto)===cotoId))continue;
     const closed=state==='closed'||!requests.length;
     const data={visitId:d.caso_id,destinations:closed?[]:requests.map(r=>({requestId:r.serverId,revision:r.serverRevision,domicile:r.payload.domicile}))};
     if(!closed){
@@ -2505,7 +2530,7 @@ async function receiveDecision(id,change){
       if(change.removed && !change.revision){
         try{
           const current=(await readRequest(id)).request;
-          if(!current.removed && current.decision!=='cancelled' && current.revision>=r.serverRevision)continue;
+          if(!current.removed && (current.decision!=='cancelled'||current.decision_source==='whatsapp') && current.revision>=r.serverRevision)continue;
         }catch(e){if(e.status!==404)throw e;}
       }
       forgetDestination(d,r.destinationId);
@@ -2569,7 +2594,7 @@ async function receiveCase(row,force=false){
       status:'Esperando respuesta',payload:{...body,requestId:serverId,revision:ref.revision}});
     const response=await readRequest(serverId);
     const req=response.request;
-    if(req.removed || req.decision==='cancelled'||Number(req.revision)!==ref.revision)return;
+    if(req.removed || (req.decision==='cancelled' && req.decision_source!=='whatsapp')||Number(req.revision)!==ref.revision)return;
     applyReply({data},r,req);
   }
   const signature=JSON.stringify({cotoId:row.cotoId,state:row.state,data:row.data});
