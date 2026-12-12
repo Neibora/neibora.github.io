@@ -1,3 +1,4 @@
+import {stepHistory} from './historial.js';
 import {photoNotice,configure} from './configuracion.js';
 import {members,counts,memberPanel} from './integrantes.js?v=caseta-grupo-40';
 const readingMembers=new WeakMap();
@@ -54,6 +55,13 @@ function updateSendWarning(){
 function showReply(owner){
  if(view!=='wizard' || owner!==draft)return;
  rememberCase();
+ if(destinationMenu){
+   for(const tile of app.querySelectorAll('[data-menu-numero][aria-pressed=true]')){
+     const home=destinationMenu.rows.find(x=>x.domicilio===tile.dataset.menuNumero);
+     const req=home&&owner.data.solicitudes_whatsapp?.findLast(r=>r.destinationId===home.id&&!obsolete(r));
+     if(req)tile.querySelector('small').textContent='✓ '+(decisionLabel(owner.data.autorizaciones?.find(a=>a.solicitud_id===req.id))||deliveryLabel(req));
+   }
+ }
  for(const slot of app.querySelectorAll('[data-current-homes]'))if(!destinationMenu)slot.innerHTML=homeRows(owner.data);
  app.querySelector('.full-review')?.refreshSubmit?.();
  if(app.querySelector('dialog[open]'))return;
@@ -81,7 +89,7 @@ function applyReply(owner,r,row){
  delete r.apiError;
  if(row.expires_at)r.expiresAt=row.expires_at;
  if(row.last_phone_outcome)r.phoneFollowUp={result:({approved:'Autorizado',denied:'No autorizado',no_answer:'No contesta'})[row.last_phone_outcome],time:row.phone_recorded_at,simulation:false};
- if(row.decision==='approved' || row.decision==='denied')delete r.unconfirmedPhone;
+ if(row.decision==='approved' || row.decision==='denied'){delete r.unconfirmedPhone;delete r.expired;}
  if(typeof row.caption==='string')r.text=row.caption;
  if(row.removed===true){
    r.cancelledOnServer=true;r.status='Cancelada';
@@ -89,6 +97,7 @@ function applyReply(owner,r,row){
  }
  const prior=owner.data.autorizaciones?.find(a=>a.solicitud_id===r.id && a.simulation===false);
  const expected={approved:'Autorizado',denied:'No autorizado'}[row.decision];
+ if(expected && !prior && ['Autorizado','No autorizado','Resuelta por llamada'].includes(r.status))r.status='Esperando respuesta';
  if(prior && prior.resultado!==expected){
   owner.data.autorizaciones=owner.data.autorizaciones.filter(a=>a.solicitud_id!==r.id);
   delete owner.data.alcance_limitado;
@@ -236,7 +245,7 @@ function sendReadyRequests(owner){
   if(!r.apiError)void contactGroup(owner,r);
  }
 }
-function refreshPending(){
+function refreshPending(force=false){
  if(document.hidden || !flow)return;
  feed?.tick();void withdrawals?.flush();
  refreshPaused();
@@ -246,14 +255,14 @@ function refreshPending(){
  }
  if(view!=='wizard')return;
  for(const r of draft.data.solicitudes_whatsapp || []){
-  if(r.simulation!==false || !r.apiAccepted || obsolete(r) || !['Esperando respuesta','Pendiente de envío'].includes(r.status))continue;
-  if(Date.now()-(r.lastChecked || 0)<(feed?.connected?30000:4000))continue;
+  if(r.simulation!==false || !r.submitted || !r.serverId || obsolete(r) || r.expired || draft.data.autorizaciones?.some(a=>a.solicitud_id===r.id))continue;
+  if(force!==true && Date.now()-(r.lastChecked || 0)<(feed?.connected?30000:4000))continue;
   r.lastChecked=Date.now();void contactGroup(draft,r,true);
  }
 }
 setInterval(refreshPending,5000);
-window.addEventListener('focus',refreshPending);
-document.addEventListener('visibilitychange',refreshPending);
+for(const event of ['focus','online','pageshow'])window.addEventListener(event,()=>refreshPending(true));
+document.addEventListener('visibilitychange',()=>refreshPending(true));
 function entryStatus(record){
  if(!liveEntry(record))return '';
  const state=record.whatsapp || {};
@@ -384,13 +393,25 @@ function notices(step) {
   const g=M.derived(draft.data,db),local=step.local||{};
   return [...step.group?.children||[]].filter(n=>['Aviso','Descripcion'].includes(n.nodeName)&&E.visible(n,g,local)).map(n=>'<div class="notice '+esc(n.getAttribute('clase')||'')+'">'+esc(n.textContent.trim())+'</div>').join('');
 }
-function destinationBadge(destination, authorizations, detail = '') {
-  const state = M.destinationState(destination, authorizations);
-  const mark = state === 'Autorizado' ? '<span aria-hidden="true">✓</span> ' : '';
-  const byMessage=state==='Autorizado' && authorizations?.some(a=>a.canal==='WhatsApp' && a.resultado==='Autorizado' && a.alcance?.includes(destination.id));
-  const byPhone=state==='Autorizado' && authorizations?.some(a=>a.canal==='Llamada' && a.resultado==='Autorizado' && a.alcance?.includes(destination.id));
-  const note = detail && detail !== state && !(byPhone && detail==='Resuelta por llamada') ? ' · ' + esc(detail) : '';
-  return '<span class="badge" data-destination-id="' + esc(destination.id) + '" data-destination-state="' + esc(state) + '">' + mark + esc(byMessage?'Autorizado por mensaje':byPhone?'Autorizado por teléfono':state) + note + '</span>';
+function decisionLabel(grant){
+  if(!grant)return '';
+  const channel=({WhatsApp:'WA',Web:'WEB',Aplicación:'APP',Llamada:'teléfono'})[grant.canal];
+  const result=grant.resultado==='Autorizado'?'Autorizado':grant.resultado==='No autorizado'?'Rechazado':'';
+  return result && channel?result+' por '+channel:result;
+}
+function deliveryLabel(r){
+  if(r?.expired)return 'Solicitud vencida';
+  if(r?.delivery?.includes('Enviado')||r?.delivery?.includes('Entrega confirmada'))return 'Solicitud enviada';
+  return r?.apiError?'Sin actualizar':r?.delivery||'Pendiente';
+}
+function destinationBadge(destination,authorizations=[],detail='',request){
+  const state=M.destinationState(destination,authorizations);
+  const grant=authorizations.find(a=>M.authorizationValid(a,destination)) ||
+    authorizations.find(a=>a.alcance?.includes(destination.id)&&a.resultado==='No autorizado');
+  const mark=state==='Autorizado'?'<span aria-hidden="true">✓</span> ':'';
+  const label=decisionLabel(grant)||(request?.simulation===false?deliveryLabel(request):state);
+  const note=detail && detail!==state && !grant && request?.simulation!==false?' · '+esc(detail):'';
+  return '<span class="badge" data-destination-id="'+esc(destination.id)+'" data-destination-state="'+esc(state)+'">'+mark+esc(label)+note+'</span>';
 }
 function liveSummary(d,compact=false) {
   if(d.objeto_recuperado)d={...d.objeto_recuperado,...d};
@@ -722,7 +743,7 @@ function destinationPicker() {
   const tiles=(values,attr)=>'<div class="tiles">'+values.map(({value,label,candidate})=>{
     const selected=candidate&&rows.find(x=>M.destinationKey(x)===M.destinationKey(candidate));
     const request=selected && draft.data.solicitudes_whatsapp?.findLast(r=>r.destinationId===selected.id && !['Cancelada','Invalidada por cambios','Vencida'].includes(r.status));
-    const status=request?.status==='Esperando respuesta simulada'?'Solicitud simulada':request?.status;
+    const status=request?.simulation===false?decisionLabel(draft.data.autorizaciones?.find(a=>a.solicitud_id===request.id))||deliveryLabel(request):request?.status==='Esperando respuesta simulada'?'Solicitud simulada':request?.status;
     return '<button class="tile" data-menu-'+attr+'="'+esc(value)+'" aria-pressed="'+!!selected+'"><strong>'+esc(label)+'</strong>'+(selected?'<small>✓ '+esc(status||'Seleccionado')+'</small>':'')+'</button>';
   }).join('')+'</div>';
   const {quantity}=destinationMenu;
@@ -1026,7 +1047,7 @@ function visitContext(data){
   const destinations=destinationMenu?'':homeRows(data);
   return '<section class="visit-context" aria-label="Datos de la visita"><div class="visit-context-data">'+
     '<strong data-visit-name>'+esc(name)+'</strong>'+(details?'<span>'+esc(details)+'</span>':'')+
-    '<span data-deferred-read aria-live="polite"></span></div>'+button('Cámara','qr-open',true)+'</section><div data-current-homes>'+destinations+'</div>';
+    '<span data-deferred-read aria-live="polite"></span></div>'+button('Cámara','qr-open',true)+'</section><div data-current-homes aria-live="polite">'+destinations+'</div>';
 }
 function wizard() {
   enforceTagPolicy(draft.data);
@@ -1089,18 +1110,18 @@ function communicationsPanel(d) {
     const destination = d.destinos?.find(row => row.id === request.destinationId);
     const canReply = request.simulation!==false && !request.expired && ['Esperando respuesta simulada', 'No contesta'].includes(request.status);
     const response = d.autorizaciones?.find(a=>a.solicitud_id===request.id && a.sourceGroupRef);
-    const needsCall=destination && M.phoneOnly(d,destination) && !M.allowedDestinations(d).includes(destination);
+    const needsCall=destination && request.status!=='No autorizado' && M.phoneOnly(d,destination) && !M.allowedDestinations(d).includes(destination);
     const options = [['Autorizado','Autorizar'], ['No autorizado','Denegar'], ['No contesta','Sin respuesta']].map(([result,label]) => {
       const quoted = result !== 'No contesta' && request.transportMode === 'texto_citado';
       const revision = quoted ? ' data-reply-revision="' + esc(request.dataRevision) + '"' : '';
       return `<button type="button" class="btn mini" data-reply="${esc(request.id)}" data-result="${result}"${revision}>${label}</button>`;
     });
     return `<div class="card"><b>${esc(destination ? M.destLabel(destination) : request.destinationLabel || request.coto)}</b><br>
-      ${destination && !['Cancelada','Invalidada por cambios','Vencida'].includes(request.status) ? destinationBadge(destination, d.autorizaciones, request.status) : '<span class="badge">' + esc(request.status) + '</span>'}${qrRequestStatus(request)}
+      ${destination && !['Cancelada','Invalidada por cambios','Vencida'].includes(request.status) ? destinationBadge(destination, d.autorizaciones, request.status, request) : '<span class="badge">' + esc(request.status) + '</span>'}${qrRequestStatus(request)}
       ${finalEntry && destination?.tipo_destino==='Domicilio'?'<label class="check"><input type="checkbox" data-block-home="'+esc(destination.id)+'" '+(destination.bloqueoServidor?'checked disabled':destination.bloqueado?'checked':'')+'>Domicilio bloqueado</label>':''}
       ${needsCall?'<b>Requiere autorización telefónica</b>'+(!pendingHomes.includes(destination)?dialLinks(destination)+'<p>Solicitud ya resuelta. Se necesita otra solicitud vigente para registrar la llamada.</p>':''):''}
       ${pendingHomes.includes(destination) && !obsolete(request)?callControls(destination,calls.find(row=>row.destinationId===destination.id)):''}
-      ${request.delivery?'<p class="mini">'+esc(request.delivery)+'</p>':''}
+      ${request.delivery && request.delivery!==deliveryLabel(request)?'<p class="mini">'+esc(request.delivery)+'</p>':''}
       ${request.apiError ? '<p class="mini" role="status">'+esc(request.apiError)+'</p>'+'<button class="btn" type="button" data-retry-request="'+esc(request.id)+'">Reintentar</button>' : ''}
       ${request.expired ? '<p class="mini">Venció el plazo del mensaje de autorización.</p>' : ''}
       <p class="mini">${esc(request.recipientLabel || (request.audience==='domicilio'?'Contacto del domicilio':'Administración del coto'))}</p>
@@ -1190,6 +1211,13 @@ function pendingStatus(row){
   const homes=row.data.destinos || [];
   if(!homes.length || !row.data.solicitudes_whatsapp?.length)return row.status;
   const states=homes.map(dest=>M.phoneOnly(row.data,dest) && !M.allowedDestinations(row.data).includes(dest)?'Pendiente':M.destinationState(dest,row.data.autorizaciones));
+  if(homes.length===1){
+    const r=row.data.solicitudes_whatsapp.findLast(x=>x.destinationId===homes[0].id && !obsolete(x));
+    if(r?.simulation===false){
+      const status=decisionLabel(row.data.autorizaciones?.find(a=>a.solicitud_id===r.id))||deliveryLabel(r);
+      return status+(M.phoneOnly(row.data,homes[0])&&states[0]==='Pendiente'?' · Falta llamada':'');
+    }
+  }
   if(states.every(state=>state==='Autorizado'))return 'Autorizado';
   if(states.every(state=>state==='Pendiente'))return 'Esperando respuesta';
   if(states.every(state=>state==='Denegado'))return 'Denegado';
@@ -1316,6 +1344,40 @@ function pageOptions(){
   show();
 }
 window.addEventListener('resize',()=>{if(view==='wizard')pageOptions();});
+const navigation=stepHistory((id,route)=>{
+  if(draft?.id!==id || saveBusy || db.commits[id])return false;
+  if(view==='wizard'){
+    if(!destinationMenu)capture(current()[cursor]);
+    else destinationMenu.detail=app.querySelector('#menu-detail')?.value||'';
+    if(!route){
+      const row={id:draft.sourceDraft||M.uid(),data:M.clone(draft.data),status:'En pausa',
+        stepKey:current()[cursor].key,created:draft.created,updated:M.now(),changes:draft.changes,vigilante:guardName(),
+        ...(draft.data.remoteCase?{remoteCase:true,user:guardName()}:{})};
+      draft.sourceDraft=row.id;
+      db.drafts=db.drafts.filter(x=>x.id!==row.id).concat(row);
+      persist();forgetCapture();view='home';destinationMenu=null;render();return true;
+    }
+  }else if(view==='home' && route){
+    const row=db.drafts.find(x=>x.id===draft.sourceDraft && !x.linkedEntryId);
+    if(!row)return false;
+    draft.data=M.clone(row.data);
+    view='wizard';
+  }else return false;
+  const index=current().findIndex(s=>s.key===route.key);
+  if(index<0)return false;
+  cursor=index;error='';activeCallId=null;
+  if(route.path){
+    const original=M.clone(draft.data.destinos||[]);
+    const rows=destinationMenu?.rows||[...original];
+    const detail=destinationMenu?.detail;
+    destinationMenu={original,rows,quantity:route.quantity,detail,
+      stack:route.path.map(level=>({...level,before:M.clone(rows)}))};
+  }else destinationMenu=null;
+  render();
+  const field=app.querySelector('#menu-detail');
+  if(field)field.value=destinationMenu?.detail||'';
+  return true;
+});
 function render(focus=true) {
   if(deferredRead && (view!=='wizard' || draft!==deferredRead.owner)){
     const reading=deferredRead;
@@ -1352,6 +1414,8 @@ function render(focus=true) {
     }
   }
   displaySync();
+  if(view==='wizard')navigation.record(draft.id,current()[cursor].key,destinationMenu);
+  else navigation.record(null);
   if (view === 'wizard') {rememberCase();refreshEntryPermission(); if(current()[cursor]?.summary)queueMicrotask(refreshPending);}
   if(focus) (app.querySelector('#question-title, h1') || app).focus({preventScroll:true});
 }
@@ -1628,7 +1692,7 @@ async function handleAction(event) {
     el.closest('dialog')?.remove();fullReview();return;
   }
   if(el.dataset.answerKey==='summary-final'){cursor=current().length-1;render();return;}
-  if(el.dataset.act==='menu-back'){finishMenu(true);return;}
+  if(el.dataset.act==='menu-back'){if(!navigation.back())finishMenu(true);return;}
   if(el.dataset.act==='cancel-menu'){
     if(confirm('¿Descartar los cambios de destinos?')){destinationMenu=null;render();}
     return;
@@ -1892,7 +1956,7 @@ async function handleAction(event) {
       else step.local.verificado='No';
       cursor=current().findIndex(x=>x.key===step.collection+'.manage')+1;error='';render();break;
     }
-    case 'back':capture(current()[cursor]);cursor=Math.max(0,cursor-1);error='';render();break;
+    case 'back':if(navigation.back())break;capture(current()[cursor]);cursor=Math.max(0,cursor-1);error='';render();break;
     case 'cancel':capture(current()[cursor]);showCancelDialog();break;
     case 'keep':app.querySelector('#cancel-dialog')?.close();break;
     case 'discard':if(draft.sourceDraft){db.drafts=db.drafts.filter(row=>row.id!==draft.sourceDraft);persist();}forgetCapture();W.cancelRequests(draft.data);for(const r of draft.data.solicitudes_whatsapp||[])void cancelServerRequest(r);view='home';render();break;
@@ -2303,7 +2367,7 @@ function fullReview(){
   if(d.operacion==='entrada'){
     const rows=dialog.querySelector('.answer-rows');
     if(Photos.photoOf(d))rows.insertAdjacentHTML('afterbegin',entryPhotoImage(Photos.photoOf(d)));
-    rows.insertAdjacentHTML('afterbegin','<div data-current-homes>'+homeRows(d)+'</div>');
+    rows.insertAdjacentHTML('afterbegin','<div data-current-homes aria-live="polite">'+homeRows(d)+'</div>');
     rows.insertAdjacentHTML('beforeend','<button class="answer-row" data-answer-key="summary-final">Autorizaciones y cierre →</button>');
     const update=()=>footer.querySelector('[data-submit-slot]').innerHTML=canRegister(d)?button('Registrar entrada','commit:entrada',true):'';
 
@@ -2319,9 +2383,10 @@ function homeRows(d){
     const approved=M.allowedDestinations(d).includes(dest);
     const denied=grant?.resultado==='No autorizado';
     const sent=r?.delivery?.includes('Enviado')||r?.delivery?.includes('Entrega confirmada');
-    const status=approved?(grant?.origen?'Autorizado · '+grant.origen:grant?.canal==='Llamada'?'Por teléfono':'Autorizado'):denied?'Rechazado':M.phoneOnly(d,dest)?'Solo teléfono':r?.apiError?'Reintentar':sent?'Enviado':r?.delivery || 'Pendiente';
-    const icon=approved?'M4 12l5 5L20 6':denied?'M6 6l12 12M18 6L6 18':sent?'M2 4h20v16H2z M2 4l10 9L22 4':'M12 6v6l4 3 M12 2a10 10 0 1 0 .1 0';
-    return '<div class="home-line"><span>'+esc(M.destLabel(dest))+' <b class="'+(denied?'danger':'')+'"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="'+icon+'"/></svg> '+esc(status)+'</b>'+esc([grant?.autoriza_nombre,grant?.autoriza_telefono].filter(Boolean).join(' · '))+'</span>'+
+    const status=decisionLabel(grant)||(approved?'Autorizado':deliveryLabel(r));
+    const call=M.phoneOnly(d,dest)&&!approved&&!denied;
+    const icon=approved||grant?.resultado==='Autorizado'?'M4 12l5 5L20 6':denied?'M6 6l12 12M18 6L6 18':sent?'M2 4h20v16H2z M2 4l10 9L22 4':'M12 6a6 6 0 1 0 .01 0M12 9v4l3 1';
+    return '<div class="home-line"><span>'+esc(M.destLabel(dest))+' <b class="'+(denied?'danger':'')+'"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="'+icon+'"/></svg> '+esc(status)+'</b>'+(call?'<small> · Falta confirmar por teléfono</small>':'')+' '+esc([grant?.autoriza_nombre,grant?.autoriza_telefono].filter(Boolean).join(' · '))+'</span>'+
       (dest.tipo_destino==='Domicilio'?dialLinks(dest,true):'')+'<button type="button" class="btn danger" aria-label="Quitar '+esc(M.destLabel(dest))+'" data-drop-home="'+esc(dest.id)+'">×</button></div>';
   }).join('');
 }

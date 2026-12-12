@@ -1,6 +1,6 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-pwa-41';
+const cacheName = 'neibora-caseta-static-pasos-42';
 const site = self.location.origin;
 const canonical = new Map([
   ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-turno-38'],
@@ -9,7 +9,7 @@ const canonical = new Map([
   ['/accesos/', '/accesos/'],
   ['/accesos/index.html', '/accesos/'],
   ['/accesos/engine.js','/accesos/engine.js?v=caseta-turno-38'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-pwa-41'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-pasos-42'],
   ['/accesos/styles.css', '/accesos/styles.css?v=caseta-pwa-41'],
   ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-grupo-40'],
   ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-grupo-40'],
@@ -21,7 +21,7 @@ const canonical = new Map([
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);
 for (const file of [
-  '/accesos/configuracion.js','/accesos/pwa.js','/accesos/manifest.json','/accesos/caseta-180.png','/accesos/caseta-192.png','/accesos/caseta-512.png','/accesos/caseta-mask.png',
+  '/accesos/historial.js','/accesos/configuracion.js','/accesos/pwa.js','/accesos/manifest.json','/accesos/caseta-180.png','/accesos/caseta-192.png','/accesos/caseta-512.png','/accesos/caseta-mask.png',
   '/accesos/integrantes.js','/accesos/autorizaciones.js','/accesos/retiros.js','/accesos/sincronizacion.js',
   '/accesos/model.js', '/accesos/examples.js',
   '/accesos/flujo.xml', '/scanner/media.js',
