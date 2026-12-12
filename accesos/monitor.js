@@ -1,3 +1,4 @@
+import {device} from './configuracion.js?v=caseta-equipo-44';
 import {login,googleSession,forgetGoogleSession} from './google-session.js?v=caseta-pwa-41';
 import {casetaApi} from './comunicaciones.js?v=caseta-pwa-41';
 import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-39';
@@ -94,15 +95,21 @@ el('change').onclick=()=>{leave();forgetGoogleSession();location.replace(locatio
 el('refresh').onclick=()=>location.reload();
 window.addEventListener('pagehide',leave,{once:true});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+let checking=false;
 async function listDevices(){
+  if(stopped||document.hidden||checking)return;
+  checking=true;
   const panel=el('devices');
   try{
-    const result=await api('v2/presence');
+    // Only announce this operator's browser. The case feed stays read-only.
+    const {id,nombre}=device();
+    const result=await casetaApi('v2/presence',{deviceId:id,deviceName:nombre});
     const devices=result.devices.filter(d=>d.cotoIds?.some(id=>allowed.has(lower(id))));
     if(stopped)return;
     panel.replaceChildren(node('summary','Equipos activos · '+devices.length));
-    for(const d of devices)panel.append(node('p',d.deviceName+' · '+suffix(d.deviceId)+' · '+new Date(d.lastSeenAt).toLocaleTimeString('es-MX')));
+    for(const d of devices)panel.append(node('p',d.deviceName+(lower(d.deviceId)===id?' (este equipo)':'')+' · '+suffix(d.deviceId)+' · '+new Date(d.lastSeenAt).toLocaleTimeString('es-MX')));
   }catch{panel.replaceChildren(node('summary','Presencia no disponible'));}
+  finally{checking=false;}
 }
 async function boot(){
   const host=el('login');
@@ -119,7 +126,9 @@ async function boot(){
   el('account').textContent=googleSession()?.username||'Sesión del portal';
   el('board').hidden=false;
   void listDevices();
-  setInterval(()=>{if(!document.hidden&&!stopped)void listDevices();},45000);
+  setInterval(listDevices,45000);
+  document.addEventListener('visibilitychange',listDevices);
+  window.addEventListener('online',listDevices);
   feed=synchronize({storage:{getItem:()=>null},account:'readOnly',api,
     onScopeChange(){
       leave();
