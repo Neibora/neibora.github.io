@@ -81,6 +81,9 @@ export function destLabel(x) {
 export function destinationKey(x) { return [x.coto, x.tipo_destino, x.tipo_destino === 'Domicilio' ? x.domicilio : x.tipo_destino === 'Toda la calle'?x.calle:(x.detalle_destino || '').trim().toLowerCase()].join('|'); }
 export function authorizationValid(a, dest) {
   if (!a.alcance?.includes(dest.id) || a.resultado !== 'Autorizado' || a.verificado !== 'Sí' || !a.canal) return false;
+  if (a.respaldo==='Respuesta de residente'){
+    return a.simulation===false && !!a.solicitud_id && ['Aplicación','Web'].includes(a.canal) && dest.tipo_destino==='Domicilio';
+  }
   if (a.respaldo === 'Respuesta del grupo') {
     if (a.canal !== 'WhatsApp' || !a.solicitud_id || !a.sourceGroupRef) return false;
   } else if (a.respaldo === 'Respuesta telefónica') {
@@ -98,7 +101,7 @@ export function destinationState(dest, authorizations = []) {
   if (authorizations.some(a => a.alcance?.includes(dest.id) && a.resultado === 'No autorizado')) return 'Denegado';
   return 'Pendiente';
 }
-export const phoneOnly = (d,dest) => d.operacion==='entrada' && ((!!d.personas?.[0]?.identificacion && d.personas[0].identificacion!=='INE') || d.personas?.some(p=>p.identificacion==='No presenta') || dest?.bloqueado===true);
+export const phoneOnly = (d,dest) => d.operacion==='entrada' && ((!!d.personas?.[0]?.identificacion && d.personas[0].identificacion!=='INE') || d.personas?.some(p=>p.identificacion==='No presenta') || dest?.bloqueado===true || dest?.bloqueoServidor===true);
 export const cannotLend = d => d.operacion==='entrada' && (d.personas?.[0]?.identificacion!=='INE' || d.personas[0].identificacion_verificada!=='Sí' || d.destinos?.some(x=>phoneOnly(d,x)));
 export function allowedDestinations(d) { return (d.destinos || []).filter(x => destinationState(x, d.autorizaciones) === 'Autorizado' && (!phoneOnly(d,x) || d.autorizaciones.some(a=>a.canal==='Llamada' && authorizationValid(a,x)))); }
 export function furnitureValid(d) {

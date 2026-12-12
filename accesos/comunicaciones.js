@@ -423,7 +423,7 @@ function makePost(d,event,policy,destinations,recipient){
 }
 
 // Credentials stay in the current portal tab. Only the Caseta API receives them.
-export async function casetaApi(path, body, {signal, acceptPending=false}={}) {
+export async function casetaApi(path, body, {signal, acceptPending=false, method=body===undefined?'GET':'POST'}={}) {
  const session=globalThis.xover?.session;
  let username=session?.user_login, token=session?.id_token;
  if(['https://neibora.com','https://neibora.panax.io'].includes(location.origin)){
@@ -452,7 +452,7 @@ export async function casetaApi(path, body, {signal, acceptPending=false}={}) {
  let response;
  try{
   response=await fetch('https://api.neibora.com/access-control/portal/caseta/'+path,{
-   method:body===undefined?'GET':'POST',cache:'no-store',redirect:'error',credentials:'omit',
+   method,cache:'no-store',redirect:'error',credentials:'omit',
    headers:{Username:username,Authentication:token,...(body!==undefined?{'Content-Type':'application/json'}:{})},
    body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout
   });
@@ -463,10 +463,10 @@ export async function casetaApi(path, body, {signal, acceptPending=false}={}) {
  }
  if(acceptPending && response.status===202)return {pending:true};
  if(response.status===401)throw Object.assign(Error('Inicia sesión nuevamente en el portal.'),{status:401});
- if(response.status===403)throw Error('La cuenta del portal no tiene permiso para este coto.');
+ if(response.status===403)throw Object.assign(Error('La cuenta del portal no tiene permiso para este coto.'),{status:403});
  if(response.status===404)throw Object.assign(Error('Caseta no localizó este registro o servicio.'),{status:404});
  const result=await response.json().catch(()=>({}));
- if(!response.ok || result.ok!==true)throw Error('Caseta no confirmó la operación ('+response.status+').');
+ if(!response.ok || result.ok!==true)throw Object.assign(Error('Caseta no confirmó la operación ('+response.status+').'),{status:response.status});
  return result;
 }
 export function requestBody(d,r){

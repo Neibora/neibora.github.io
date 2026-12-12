@@ -1,6 +1,6 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-turno-38';
+const cacheName = 'neibora-caseta-static-sync-39';
 const site = self.location.origin;
 const canonical = new Map([
   ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-turno-38'],
@@ -9,7 +9,7 @@ const canonical = new Map([
   ['/accesos/', '/accesos/'],
   ['/accesos/index.html', '/accesos/'],
   ['/accesos/engine.js','/accesos/engine.js?v=caseta-turno-38'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-turno-38'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-sync-39'],
   ['/accesos/styles.css', '/accesos/styles.css?v=caseta-turno-38'],
   ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-turno-38'],
   ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-turno-38'],
@@ -21,6 +21,7 @@ const canonical = new Map([
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);
 for (const file of [
+  '/accesos/autorizaciones.js','/accesos/retiros.js','/accesos/sincronizacion.js',
   '/accesos/model.js', '/accesos/examples.js',
   '/accesos/flujo.xml', '/scanner/media.js',
   '/accesos/texto-visita.js','/accesos/vehiculo.js','/accesos/placas.js',

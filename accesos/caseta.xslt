@@ -15,7 +15,7 @@
         <link rel="stylesheet" href="/accesos/main-fullscreen.css"/>
         <link rel="stylesheet" href="/accesos/styles.css?v=caseta-turno-38"/>
         <script src="/accesos/main-fullscreen.js" defer="defer"></script>
-        <script type="module" src="/accesos/app.js?v=caseta-turno-38"></script>
+        <script type="module" src="/accesos/app.js?v=caseta-sync-39"></script>
         <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/accesos/sw.js', {scope: '/accesos/', updateViaCache: 'none'}).catch(() => {}));</script>
       </head>
       <body><xsl:apply-templates select="ChecklistAccesos" mode="shell:widget"/></body>
