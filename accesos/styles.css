@@ -439,8 +439,8 @@ body #shell {
 .steps-dialog .answer-rows{min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
 .steps-dialog footer .btn{width:100%}
 
-.visit-context{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
-.visit-context-data{display:grid;gap:2px;min-width:0;max-height:clamp(48px,15dvh,120px);overflow:auto;overflow-wrap:anywhere;line-height:1.2}
+.visit-context{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.visit-context-data{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere;line-height:1.2}
 .visit-context-data span{font-size:.85rem;color:var(--muted)}
 .visit-context>.btn{flex:none;padding:6px 14px}
 
@@ -469,7 +469,7 @@ body #shell {
 .step-line .steps-trigger{margin:0;flex:1;justify-content:center;background:linear-gradient(90deg,#d5eee5 var(--done),white var(--done));color:var(--ink)}
 .step-line .btn,.visit-context .btn{min-height:44px;padding:5px 12px}
 .visit-context{gap:4px;padding:3px 7px;font-size:.92rem}
-.visit-context-data{flex:1;max-height:64px}
+.visit-context-data{flex:1;grid-template-columns:minmax(0,1fr)}
 .visit-context .btn{width:96px}
 [data-current-homes]{overflow:auto;max-height:19dvh;flex:none}
 [data-current-homes]:empty,[data-deferred-read]:empty{display:none}
@@ -544,3 +544,18 @@ dialog.full-review[open]{display:flex;flex-direction:column;inset:0;width:100%;m
 #caseta-settings,.install-guide textarea{width:100%;box-sizing:border-box;margin-top:8px}
 .install-guide textarea{padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit}
 .install-guide .actions{display:flex;flex-wrap:nowrap;gap:8px}
+
+.expiry-dialog{max-height:92dvh;overflow:auto}
+.expiry-dialog dl{display:grid;grid-template-columns:auto 1fr;gap:6px}
+.expiry-dialog dd{text-align:right;margin:0;font-weight:650}
+.expiry-dialog [data-expiry-options]{display:grid;gap:8px;margin-bottom:8px}
+.expiry-dialog .dials .btn{width:auto}
+.btn.expired-request{display:block;min-height:44px;background:#fff2da;color:#714508;border-color:#d59b41;padding:6px 10px;font-size:.87rem;white-space:normal}
+.visit-context-data>*{white-space:normal;overflow-wrap:anywhere;min-width:0}
+@media(max-width:540px){
+ .visit-context{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ .visit-context-data{display:contents}
+ .visit-context-data strong{grid-column:1}
+ .visit-context>.btn{grid-column:2;grid-row:1}
+ .visit-context-data span{grid-column:1/-1}
+}

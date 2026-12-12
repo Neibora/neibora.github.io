@@ -1,6 +1,6 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-tag-45';
+const cacheName = 'neibora-caseta-static-renovar-46';
 const site = self.location.origin;
 const canonical = new Map([
   ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-turno-38'],
@@ -8,9 +8,10 @@ const canonical = new Map([
   ['/accesos/foto-anuncio.js','/accesos/foto-anuncio.js?v=caseta-grupo-40'],
   ['/accesos/', '/accesos/'],
   ['/accesos/index.html', '/accesos/'],
+  ['/accesos/vencimiento.js','/accesos/vencimiento.js?v=1'],
   ['/accesos/engine.js','/accesos/engine.js?v=caseta-tag-45'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-tag-45'],
-  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-pwa-41'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-renovar-46'],
+  ['/accesos/styles.css', '/accesos/styles.css?v=caseta-renovar-46'],
   ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-tag-45'],
   ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-grupo-40'],
   ['/accesos/google-session.js','/accesos/google-session.js?v=caseta-pwa-41'],

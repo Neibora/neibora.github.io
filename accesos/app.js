@@ -1,3 +1,4 @@
+import {expiryDialog} from './vencimiento.js?v=1';
 import {stepHistory} from './historial.js';
 import {photoNotice,configure,device,presence} from './configuracion.js?v=caseta-equipo-44';
 import {members,counts,memberPanel} from './integrantes.js?v=caseta-grupo-40';
@@ -87,6 +88,7 @@ function applyReply(owner,r,row){
  r.apiAccepted=true;
  r.delivery=receiptText(row);
  delete r.apiError;
+ if(row.sent_at)r.sentAt=row.sent_at;
  if(row.expires_at)r.expiresAt=row.expires_at;
  if(row.last_phone_outcome)r.phoneFollowUp={result:({approved:'Autorizado',denied:'No autorizado',no_answer:'No contesta'})[row.last_phone_outcome],time:row.phone_recorded_at,simulation:false};
  if(row.decision==='approved' || row.decision==='denied'){delete r.unconfirmedPhone;delete r.expired;}
@@ -433,6 +435,7 @@ function destinationBadge(destination,authorizations=[],detail='',request){
   const mark=state==='Autorizado'?'<span aria-hidden="true">✓</span> ':'';
   const label=decisionLabel(grant)||(request?.simulation===false?deliveryLabel(request):state);
   const note=detail && detail!==state && !grant && request?.simulation!==false?' · '+esc(detail):'';
+  if(request?.expired && request.simulation===false&&!grant)return expiredButton(request);
   return '<span class="badge" data-destination-id="'+esc(destination.id)+'" data-destination-state="'+esc(state)+'">'+mark+esc(label)+note+'</span>';
 }
 function liveSummary(d,compact=false) {
@@ -1104,7 +1107,7 @@ function refreshEntryPermission() {
 function callControls(destination,request){
     const label=M.destLabel(destination);
     const dial=dialLinks(destination);
-    if(!request)return dial;
+    if(!request || request.expired&&request.simulation===false)return dial;
     const id=esc(request.id);
     const expanded = request.id === activeCallId;
     const disabled=activeTransfers.has('phone:'+request.id)?'disabled':'';
@@ -1146,7 +1149,7 @@ function communicationsPanel(d) {
       ${pendingHomes.includes(destination) && !obsolete(request)?callControls(destination,calls.find(row=>row.destinationId===destination.id)):''}
       ${request.delivery && request.delivery!==deliveryLabel(request)?'<p class="mini">'+esc(request.delivery)+'</p>':''}
       ${request.apiError ? '<p class="mini" role="status">'+esc(request.apiError)+'</p>'+'<button class="btn" type="button" data-retry-request="'+esc(request.id)+'">Reintentar</button>' : ''}
-      ${request.expired ? '<p class="mini">Venció el plazo del mensaje de autorización.</p>' : ''}
+
       <p class="mini">${esc(request.recipientLabel || (request.audience==='domicilio'?'Contacto del domicilio':'Administración del coto'))}</p>
 
       ${response?.resultado==='Autorizado' && destination && M.destinationState(destination,d.autorizaciones)==='Pendiente' ? '<p class="mini">Verifica el respaldo de administración para el alcance general.</p>' : ''}
@@ -1246,12 +1249,16 @@ function pendingStatus(row){
   if(states.every(state=>state==='Denegado'))return 'Denegado';
   return states.filter(state=>state==='Autorizado').length+' / '+states.length+' autorizados';
 }
+function pendingCell(row){
+  const expired=row.data.solicitudes_whatsapp?.filter(r=>!obsolete(r)&&r.expired&&r.simulation===false)||[];
+  return expired.length?expired.map(r=>(expired.length>1?'<small>'+esc(r.destinationLabel)+'</small>':'')+expiredButton(r,row.id)).join(''):esc(pendingStatus(row));
+}
 function queueGrid(){
   const rows=pendingRecords();
   const pages=Math.max(1,Math.ceil(rows.length/3));
   queuePage=Math.min(Math.max(0,queuePage),pages-1);
   return '<section class="panel queue-grid" aria-label="Registros pendientes"><header><h2>Pendientes ('+rows.length+')</h2>'+button('Nuevo registro','home',true)+'</header>'+
-    (rows.length?'<table><thead><tr><th>Registro</th><th>Estado</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody>'+rows.slice(queuePage*3,queuePage*3+3).map(row=>'<tr><td><b>'+esc(row.data.personas?.[0]?.nombre || row.data.contacto_referencia || row.data.operacion)+'</b><small>'+esc((row.data.destinos||[]).map(M.destLabel).join(' · '))+'</small></td><td>'+esc(pendingStatus(row))+'</td><td><button class="btn" data-resume="'+esc(row.id)+'">Retomar</button></td></tr>').join('')+'</tbody></table>':'<p>Sin registros pendientes.</p>')+
+    (rows.length?'<table><thead><tr><th>Registro</th><th>Estado</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody>'+rows.slice(queuePage*3,queuePage*3+3).map(row=>'<tr><td><b>'+esc(row.data.personas?.[0]?.nombre || row.data.contacto_referencia || row.data.operacion)+'</b><small>'+esc((row.data.destinos||[]).map(M.destLabel).join(' · '))+'</small></td><td>'+pendingCell(row)+'</td><td><button class="btn" data-resume="'+esc(row.id)+'">Retomar</button></td></tr>').join('')+'</tbody></table>':'<p>Sin registros pendientes.</p>')+
     (pages>1?'<nav aria-label="Páginas de pendientes">'+(queuePage?button('Anterior','queue-prev'):'')+' '+(queuePage+1)+' / '+pages+' '+(queuePage<pages-1?button('Siguiente','queue-next'):'')+'</nav>':'')+'</section>';
 }
 function refreshPaused(){
@@ -1657,6 +1664,12 @@ async function handleAction(event) {
     return;
   }
   const el=event.target.closest('button');if(!el)return;
+  if(el.dataset.expired){
+    const owner=el.dataset.source?db.drafts.find(x=>x.id===el.dataset.source):draft;
+    const r=owner?.data.solicitudes_whatsapp?.find(x=>x.id===el.dataset.expired);
+    if(r)showExpiry(owner,r,el.dataset.source);
+    return;
+  }
   if(el.hasAttribute('data-member-add')){addMember(el.dataset.memberAdd);return;}
   if(el.hasAttribute('data-member-remove')){
     const d=draft.data,id=el.dataset.memberRemove;
@@ -2281,6 +2294,8 @@ try {
 
   const handoff=sessionStorage.getItem('caseta-retomar-equipo');
   sessionStorage.removeItem('caseta-retomar-equipo');
+  const expiredId=sessionStorage.getItem('caseta-expirada');
+  sessionStorage.removeItem('caseta-expirada');
   const resumeId=sessionStorage.getItem('caseta-regreso');
   const active=JSON.parse(sessionStorage.getItem(openCaseKey) || await readSnapshot(openCaseKey) || 'null');
   const beginSync=W.policyFromFlow(flow).mode==='real'?startSync():null;
@@ -2326,6 +2341,7 @@ try {
       if(detail)detail.value=destinationMenu?.detail || '';
     }
   }
+  if(validId(expiredId)&&view==='wizard')openExpiredById(expiredId);
   if(handoffError){
     const notice=document.createElement('p');notice.setAttribute('role','alert');
     notice.textContent=handoffError;app.prepend(notice);
@@ -2444,7 +2460,7 @@ function homeRows(d){
     const status=decisionLabel(grant)||(approved?'Autorizado':deliveryLabel(r));
     const call=M.phoneOnly(d,dest)&&!approved&&!denied;
     const icon=approved||grant?.resultado==='Autorizado'?'M4 12l5 5L20 6':denied?'M6 6l12 12M18 6L6 18':sent?'M2 4h20v16H2z M2 4l10 9L22 4':'M12 6a6 6 0 1 0 .01 0M12 9v4l3 1';
-    return '<div class="home-line"><span>'+esc(M.destLabel(dest))+' <b class="'+(denied?'danger':'')+'"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="'+icon+'"/></svg> '+esc(status)+'</b>'+(call?'<small> · Falta confirmar por teléfono</small>':'')+' '+esc([grant?.autoriza_nombre,grant?.autoriza_telefono].filter(Boolean).join(' · '))+'</span>'+
+    return '<div class="home-line"><span>'+esc(M.destLabel(dest))+(r?.expired && r.simulation===false&&!grant?expiredButton(r):' <b class="'+(denied?'danger':'')+'"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="'+icon+'"/></svg> '+esc(status)+'</b>')+(call?'<small> · Falta confirmar por teléfono</small>':'')+' '+esc([grant?.autoriza_nombre,grant?.autoriza_telefono].filter(Boolean).join(' · '))+'</span>'+
       (dest.tipo_destino==='Domicilio'?dialLinks(dest,true):'')+'<button type="button" class="btn danger" aria-label="Quitar '+esc(M.destLabel(dest))+'" data-drop-home="'+esc(dest.id)+'">×</button></div>';
   }).join('');
 }
@@ -2834,4 +2850,75 @@ async function readHolder(file){
       rememberCase();
     }
   }
+}
+function expiredButton(r,source=''){
+  return '<button type="button" class="btn expired-request" aria-haspopup="dialog" data-expired="'+esc(r.id)+'" data-source="'+esc(source)+'">Solicitud vencida</button>';
+}
+function showExpiry(owner,r,source){
+  const d=owner.data,home=d.destinos?.find(x=>x.id===r.destinationId);
+  if(!home||!r.expired||obsolete(r)||r.simulation!==false)return;
+  const request={request_id:r.serverId,sent_at:r.sentAt,expires_at:r.expiresAt};
+  const options={home:M.destLabel(home),request};
+  if(source){
+    options.continueVisit=()=>{
+      dialog.close();
+      app.querySelector('[data-resume="'+CSS.escape(source)+'"]')?.click();
+      if(view==='wizard')openExpiredById(r.serverId);
+    };
+  }else{
+    options.calls=dialLinks(home);
+    options.check=()=>refreshExpired(owner,r,false);
+    options.retry=()=>refreshExpired(owner,r,true);
+  }
+  const dialog=expiryDialog(options);
+}
+function openExpiredById(id){
+  const request=draft.data.solicitudes_whatsapp?.find(x=>x.serverId===id&&!obsolete(x));
+  if(request?.expired)showExpiry(draft,request);
+}
+async function refreshExpired(owner,r,renew){
+  const key='request:'+r.serverId,d=owner.data;
+  const valid=()=>activeRequest(owner,r)&&!owner.remoteUpdate&&!pendingRemoval(d)&&
+    !syncState.conflicts?.includes(d.syncCases?.[r.payload?.cotoId]?.id);
+  if(!valid()||activeTransfers.has(key)||activeTransfers.has('phone:'+r.id))throw Error('Espera a que termine la sincronización y vuelve a consultar.');
+  if(!r.expired)return {done:true,message:deliveryLabel(r)};
+  activeTransfers.add(key);
+  try{
+    const revision=r.serverRevision;
+    const {request:row}=await readRequest(r.serverId);
+    const matches=x=>x && x.request_id?.toLowerCase()===r.serverId && x.visit_id?.toLowerCase()===d.caso_id &&
+      x.coto_id===r.payload.cotoId && x.domicile===r.payload.domicile && !x.removed && !x.entry_id;
+    if(!valid()||!matches(row)||!r.expired||r.serverRevision!==revision)throw Error('La solicitud cambió. Revisa el registro actualizado.');
+    if(row.revision===revision){
+      reconcileReply(owner,r,{request:row});
+      if(row.decision!=='expired'||!renew){
+        showReply(owner);
+        const grant=d.autorizaciones?.find(a=>a.solicitud_id===r.id);
+        return {done:!r.expired,message:r.expired?'Sigue vencida. No se envió otro mensaje.':decisionLabel(grant)||deliveryLabel(r)};
+      }
+    }else if(!renew||!r.renewal||row.revision!==revision+1){
+      throw Error('Otra caseta modificó la solicitud. Actualiza el registro.');
+    }
+    const body=r.renewal||{...W.requestBody(d,r),requestId:r.serverId,revision:revision+1};
+    if(body.visitId!==d.caso_id||body.cotoId!==row.coto_id||body.domicile!==row.domicile||body.revision!==revision+1)
+      throw Error('Revisa el domicilio y la visita antes de reenviar.');
+    // Persist the exact idempotent revision before sending, including on lost responses.
+    r.renewal=body;rememberCase();
+    const response=await W.casetaApi('requests',body);
+    if(!valid()||!matches(response.request)||response.request.revision!==revision+1)
+      throw Error('No se pudo comprobar la renovación. Actualiza el registro.');
+    r.serverRevision=body.revision;r.payload=body;
+    r.decisionEpoch=(r.decisionEpoch||0)+1;
+    for(const k of ['renewal','expired','expiresAt','sentAt','phoneFollowUp','phoneOperation','unconfirmedPhone','apiError','phoneName','phoneNumber'])delete r[k];
+    r.status='Esperando respuesta';
+    delete d.alcance_limitado;
+    activeCallId=null;
+    reconcileReply(owner,r,response);
+    recordChange('whatsapp.renovacion',body.revision,revision);
+    showReply(owner);
+    return {done:true,message:'Solicitud renovada · '+deliveryLabel(r)};
+  }catch(e){
+    if(e.status===409)throw Error('La solicitud cambió en otra caseta. Actualiza el registro.');
+    throw e;
+  }finally{activeTransfers.delete(key);}
 }

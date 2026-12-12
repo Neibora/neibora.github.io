@@ -13,9 +13,9 @@
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
         <title><xsl:value-of select="ChecklistAccesos/@titulo"/> · Neibora</title>
         <link rel="stylesheet" href="/accesos/main-fullscreen.css"/>
-        <link rel="stylesheet" href="/accesos/styles.css?v=caseta-pwa-41"/>
+        <link rel="stylesheet" href="/accesos/styles.css?v=caseta-renovar-46"/>
         <script src="/accesos/main-fullscreen.js" defer="defer"></script>
-        <script type="module" src="/accesos/app.js?v=caseta-tag-45"></script>
+        <script type="module" src="/accesos/app.js?v=caseta-renovar-46"></script>
         <meta name="theme-color" content="#155e53"/>
         <meta name="apple-mobile-web-app-title" content="Caseta"/>
         <meta name="apple-mobile-web-app-capable" content="yes"/>

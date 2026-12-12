@@ -1,3 +1,4 @@
+import {expiryDialog} from './vencimiento.js?v=1';
 import {device} from './configuracion.js?v=caseta-equipo-44';
 import {login,googleSession,forgetGoogleSession} from './google-session.js?v=caseta-pwa-41';
 import {casetaApi} from './comunicaciones.js?v=caseta-pwa-41';
@@ -49,7 +50,15 @@ function draw(){
     for(const ref of c.refs){
       const line=node('div','','line home'),r=requests.get(lower(ref.requestId));
       const current=r && !r.removed && r.revision===ref.revision && lower(r.visit_id)===c.visit && lower(r.coto_id)===c.cotoId?r:null;
-      line.append(node('span',ref.domicile),node('span',decision(current),'state '+(current?.decision||'')));
+      const expired=current?.decision==='expired';
+      const badge=node(expired?'button':'span',decision(current),expired?'btn expired-request':'state '+(current?.decision||''));
+      if(expired)badge.onclick=()=>expiryDialog({home:name+' · '+ref.domicile,request:current,continueVisit:()=>{
+        if(!online)throw Error('Espera a que vuelva la conexión.');
+        sessionStorage.setItem('caseta-expirada',lower(ref.requestId));
+        sessionStorage.setItem('caseta-retomar-equipo',c.id);
+        location.assign('./');
+      }});
+      line.append(node('span',ref.domicile),badge);
       card.append(line);
     }
     const stamp=new Date(c.updatedAt).toLocaleString('es-MX',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
