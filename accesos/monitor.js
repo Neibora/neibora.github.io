@@ -2,7 +2,7 @@ import {expiryDialog} from './vencimiento.js?v=1';
 import {device} from './configuracion.js?v=caseta-equipo-44';
 import {login,googleSession,forgetGoogleSession} from './google-session.js?v=caseta-pwa-41';
 import {casetaApi} from './comunicaciones.js?v=caseta-pwa-41';
-import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-39';
+import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-49';
 const el=id=>document.getElementById(id);
 const cases=new Map(), requests=new Map();
 const lower=v=>String(v||'').toLowerCase();

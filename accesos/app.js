@@ -3,7 +3,7 @@ import {stepHistory} from './historial.js';
 import {photoNotice,configure,device,presence} from './configuracion.js?v=caseta-equipo-44';
 import {members,counts,memberPanel} from './integrantes.js?v=caseta-grupo-40';
 const readingMembers=new WeakMap(),holderReads=new WeakMap(),holderAuto=new WeakMap();
-import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-39';
+import {synchronize,validId} from './sincronizacion.js?v=caseta-sync-49';
 import {withdrawalQueue} from './retiros.js?v=caseta-realtime-43';
 let feed,withdrawals,syncState={},syncNote='',incoming=false;
 import * as M from './model.js';
@@ -2298,7 +2298,7 @@ try {
   if(location.origin==='https://neibora.com')await (await import('./google-session.js?v=caseta-pwa-41')).login(app);
   if(new URLSearchParams(location.search).get('vista')==='autorizaciones'){
     document.querySelector('#page_controls').closest('footer').hidden=true;
-    (await import('./autorizaciones.js?v=caseta-sync-39')).residentInbox(app,W.casetaApi,esc);
+    (await import('./autorizaciones.js?v=caseta-sync-49')).residentInbox(app,W.casetaApi,esc);
   }else{
   const response=await fetch('./flujo.xml',{cache:'no-store'});if(!response.ok)throw Error('No se pudo cargar el XML.');
   if(!localStorage.getItem(storageKey)){

@@ -7,6 +7,7 @@ export function synchronize({api,account,storage,requestsOnly=false,onCase,onReq
   const prefix='neibora-sync-v2:'+encodeURIComponent(account)+':';
   const versions=new Map(),contents=new Map(),busy=new Set(),conflicts=new Map(),errors=new Set();
   let cursor='0',scope,connected=false,available=false,running=false,again=false;
+  let followUp,overloadDelay=0;
   let socket,handshake,attempts=0,nextAttempt=0,nextRead=0,stopped=false,connecting=false;
   const jobs=()=>Object.keys(storage).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
   const job=id=>JSON.parse(storage.getItem(prefix+id)||'null');
@@ -66,6 +67,7 @@ export function synchronize({api,account,storage,requestsOnly=false,onCase,onReq
   async function pull(){
     if(stopped)return;
     if(running){again=true;return;}
+    clearTimeout(followUp);
     running=true;
     try{
       let more;
@@ -90,16 +92,18 @@ export function synchronize({api,account,storage,requestsOnly=false,onCase,onReq
         cursor=page.cursor;
       }while(more && !stopped);
       available=true;
+      overloadDelay=0;
       nextRead=Date.now()+(connected?30000:4500);
       void connect();
       for(const id of jobs())void flush(id);
     }catch(e){
       available=false;
-      nextRead=Date.now()+(e.status===404?60000:4500);
+      overloadDelay=[429,502,503,504].includes(e.status)?Math.min(30000,overloadDelay*2||4500):0;
+      nextRead=Date.now()+(e.status===404?60000:overloadDelay||4500);
       if([401,403].includes(e.status)){cursor='0';scope=undefined;versions.clear();contents.clear();disconnect();onScopeChange();}
     }finally{
       running=false;status();
-      if(again && available)setTimeout(pull,300);
+      if(again && available && !stopped)followUp=setTimeout(pull,300);
     }
   }
   async function flush(id){
@@ -162,9 +166,11 @@ export function synchronize({api,account,storage,requestsOnly=false,onCase,onReq
       versions.set(id,row.version);errors.delete(id);conflicts.delete(id);put(id,null);status();
     },
     tick(){
+      // A timer has no new information. Only explicit refreshes and socket events need a follow-up.
+      if(running)return;
       if(Date.now()>=nextRead)void pull();
       else void connect();
     },
-    stop(){stopped=true;disconnect();}
+    stop(){stopped=true;clearTimeout(followUp);disconnect();}
   };
 }

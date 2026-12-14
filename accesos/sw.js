@@ -1,8 +1,10 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-objetos-48';
+const cacheName = 'neibora-caseta-static-sync-49';
 const site = self.location.origin;
 const canonical = new Map([
+  ['/accesos/sincronizacion.js','/accesos/sincronizacion.js?v=caseta-sync-49'],
+  ['/accesos/autorizaciones.js','/accesos/autorizaciones.js?v=caseta-sync-49'],
   ['/accesos/vehiculo.js','/accesos/vehiculo.js?v=caseta-placa-47'],
   ['/accesos/ine-reader.js','/accesos/ine-reader.js?v=caseta-turno-38'],
   ['/accesos/qr-import.js','/accesos/qr-import.js?v=caseta-grupo-40'],
@@ -11,7 +13,7 @@ const canonical = new Map([
   ['/accesos/index.html', '/accesos/'],
   ['/accesos/vencimiento.js','/accesos/vencimiento.js?v=1'],
   ['/accesos/engine.js','/accesos/engine.js?v=caseta-tag-45'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-objetos-48'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-sync-49'],
   ['/accesos/styles.css', '/accesos/styles.css?v=caseta-placa-47'],
   ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-placa-47'],
   ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-placa-47'],
@@ -24,7 +26,7 @@ const canonical = new Map([
 ]);
 for (const file of [
   '/accesos/historial.js','/accesos/configuracion.js','/accesos/pwa.js','/accesos/manifest.json','/accesos/caseta-180.png','/accesos/caseta-192.png','/accesos/caseta-512.png','/accesos/caseta-mask.png',
-  '/accesos/integrantes.js','/accesos/autorizaciones.js','/accesos/retiros.js','/accesos/sincronizacion.js',
+  '/accesos/integrantes.js','/accesos/retiros.js',
   '/accesos/model.js', '/accesos/examples.js',
   '/accesos/flujo.xml', '/scanner/media.js',
   '/accesos/texto-visita.js','/accesos/placas.js',

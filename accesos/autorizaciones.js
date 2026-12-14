@@ -1,4 +1,4 @@
-import {synchronize} from './sincronizacion.js?v=caseta-sync-39';
+import {synchronize} from './sincronizacion.js?v=caseta-sync-49';
 
 // The resident only receives the request projection allowed by SQL, never the guard's draft.
 export function residentInbox(host,api,esc){

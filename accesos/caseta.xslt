@@ -15,7 +15,7 @@
         <link rel="stylesheet" href="/accesos/main-fullscreen.css"/>
         <link rel="stylesheet" href="/accesos/styles.css?v=caseta-placa-47"/>
         <script src="/accesos/main-fullscreen.js" defer="defer"></script>
-        <script type="module" src="/accesos/app.js?v=caseta-objetos-48"></script>
+        <script type="module" src="/accesos/app.js?v=caseta-sync-49"></script>
         <meta name="theme-color" content="#155e53"/>
         <meta name="apple-mobile-web-app-title" content="Caseta"/>
         <meta name="apple-mobile-web-app-capable" content="yes"/>
