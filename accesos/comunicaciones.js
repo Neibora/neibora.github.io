@@ -396,7 +396,7 @@ function makePost(d,event,policy,destinations,recipient){
   furniture?'Formato de muebles: '+(furnitureValid(d)?'Verificado para todos los domicilios de origen':'Pendiente; no autoriza el movimiento'):'',
   furniture?'Movimiento: '+(d.documentos||[]).map(f=>f.descripcion).filter(Boolean).join('; '):'',
   d.operacion==='objetos'?'Cantidad: '+(d.cantidad_objeto||d.objeto_recuperado?.cantidad_objeto||'Por verificar'):'',
-  d.operacion==='objetos'?'Entrega: '+(d.entrega_nombre||d.objeto_recuperado?.entrega_nombre||'Caseta')+' · Recibe: '+(d.recibe_nombre||'Por verificar'):'',
+  d.operacion==='objetos'?'Entrega: '+(d.objeto_recuperado?'Caseta':d.entrega_nombre||'Caseta')+' · Recibe: '+(d.recibe_nombre||'Por verificar'):'',
   d.incidencia_hechos?'Incidencia: '+d.incidencia_hechos:'',
   'Vigilante: '+event.vigilante
  ].filter(Boolean).join('\n');

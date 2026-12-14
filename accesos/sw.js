@@ -1,6 +1,6 @@
 // Keep the demonstration usable offline after its first successful load.
 // Only application files and fictitious demo materials belong in this cache.
-const cacheName = 'neibora-caseta-static-placa-47';
+const cacheName = 'neibora-caseta-static-objetos-48';
 const site = self.location.origin;
 const canonical = new Map([
   ['/accesos/vehiculo.js','/accesos/vehiculo.js?v=caseta-placa-47'],
@@ -11,7 +11,7 @@ const canonical = new Map([
   ['/accesos/index.html', '/accesos/'],
   ['/accesos/vencimiento.js','/accesos/vencimiento.js?v=1'],
   ['/accesos/engine.js','/accesos/engine.js?v=caseta-tag-45'],
-  ['/accesos/app.js', '/accesos/app.js?v=caseta-placa-47'],
+  ['/accesos/app.js', '/accesos/app.js?v=caseta-objetos-48'],
   ['/accesos/styles.css', '/accesos/styles.css?v=caseta-placa-47'],
   ['/accesos/respuestas.js','/accesos/respuestas.js?v=caseta-placa-47'],
   ['/accesos/qr-reader.js','/accesos/qr-reader.js?v=caseta-placa-47'],
@@ -19,7 +19,7 @@ const canonical = new Map([
   ['/accesos/ine-ocr.js','/accesos/ine-ocr.js?v=caseta-cotejo-28'],
   ['/accesos/lectura-identificacion.js','/accesos/lectura-identificacion.js?v=caseta-turno-38'],
   ['/accesos/lectura-vehiculo.js','/accesos/lectura-vehiculo.js?v=caseta-placa-47'],
-  ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-pwa-41'],
+  ['/accesos/comunicaciones.js','/accesos/comunicaciones.js?v=caseta-objetos-48'],
   ['/scanner/demo-qr.js', '/scanner/demo-qr.js?v=caseta-placas-cotos-4']
 ]);
 for (const file of [

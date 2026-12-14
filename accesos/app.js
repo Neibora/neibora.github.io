@@ -9,7 +9,7 @@ let feed,withdrawals,syncState={},syncNote='',incoming=false;
 import * as M from './model.js';
 import * as E from './engine.js?v=caseta-tag-45';
 import {scenarios} from './examples.js';
-import * as W from './comunicaciones.js?v=caseta-pwa-41';
+import * as W from './comunicaciones.js?v=caseta-objetos-48';
 import * as Photos from './foto-anuncio.js?v=caseta-placa-47';
 import {stepsTrigger,stepsDialog,answerBadge} from './respuestas.js?v=caseta-placa-47';
 import * as Vehicle from './vehiculo.js?v=caseta-placa-47';
@@ -439,7 +439,7 @@ function destinationBadge(destination,authorizations=[],detail='',request){
   return '<span class="badge" data-destination-id="'+esc(destination.id)+'" data-destination-state="'+esc(state)+'">'+mark+esc(label)+note+'</span>';
 }
 function liveSummary(d,compact=false) {
-  if(d.objeto_recuperado)d={...d.objeto_recuperado,...d};
+  if(d.objeto_recuperado)d={...d.objeto_recuperado,...d,entrega_nombre:'Caseta',foto_objeto:d.foto_objeto};
   const allowed=M.allowedDestinations(d);
   let html='<p><b>Operación:</b> '+esc(homeOptions().find(n=>n.getAttribute('valor')===d.operacion)?.textContent||d.operacion)+'</p>';
   if(d.servicio) html+='<p><b>Servicio:</b> '+esc(d.servicio)+' · '+(d.emergencia_activa==='Sí'?'Emergencia activa':'Visita ordinaria')+'</p>';
@@ -458,7 +458,7 @@ function liveSummary(d,compact=false) {
   if(!compact) {
     for(const a of d.autorizaciones||[]) html+='<div class="card"><b>'+esc(a.respaldo||'Respaldo incompleto')+'</b>'+(a.autoriza_nombre?' · '+esc(a.autoriza_nombre):'')+'<p>'+esc(a.resultado||'Pendiente')+' · '+esc(a.canal)+' · '+esc(a.verificado==='Sí'?'Verificado':'Sin verificar')+'</p><p>'+esc((a.alcance||[]).map(id=>M.destLabel((d.destinos||[]).find(x=>x.id===id)||{})).join('; '))+'</p><p>'+esc([a.folio,a.documento?.name,a.relacion_residente,a.relacion_titular,a.coto_admin].filter(Boolean).join(' · '))+'</p>'+(a.hora?'<small>'+timestamp(a.hora)+'</small>':'')+'</div>';
     for(const f of d.documentos||[]) html+='<div class="card"><b>Formato de muebles</b> · '+esc(f.folio||f.documento?.name||'Faltante')+'<p>'+esc(f.autoriza_nombre)+' · '+esc(f.descripcion)+'</p><p>'+esc((f.alcance||[]).map(id=>M.destLabel((d.destinos||[]).find(x=>x.id===id)||{})).join('; '))+'</p><span class="badge">'+(f.verificado==='Sí'?'Verificado':'Pendiente de verificar')+'</span></div>';
-    if(d.operacion==='objetos') html+=objectPhotoMarkup(d.foto_objeto)+'<div class="card"><b>'+esc(d.movimiento_objeto)+'</b><p>'+esc([d.tipo_objeto,d.descripcion_objeto,'Cantidad: '+(d.cantidad_objeto||'—'),d.referencia_objeto,d.referencia_entrega,d.lugar_hallazgo,d.titular_objeto].filter(Boolean).join(' · '))+'</p><p>Entrega: '+esc(d.entrega_nombre)+'<br>Recibe: '+esc(d.recibe_nombre)+'</p><p>'+esc(d.receptor_verificado==='Sí'?'Receptor verificado':M.receivesObject(d)?'Recepción del vigilante; todavía no entregado al destinatario':'Receptor pendiente de verificar')+'</p></div>';
+    if(d.operacion==='objetos') html+=objectPhotoMarkup(d.foto_objeto)+(d.foto_objeto?.tipo_documento?'<small>'+esc(d.foto_objeto.tipo_documento)+'</small>':'')+'<div class="card"><b>'+esc(d.movimiento_objeto)+'</b><p>'+esc([d.tipo_objeto,d.descripcion_objeto,'Cantidad: '+(d.cantidad_objeto||'—'),d.referencia_objeto,d.referencia_entrega,d.lugar_hallazgo,d.titular_objeto].filter(Boolean).join(' · '))+'</p><p>Entrega: '+esc(d.entrega_nombre)+'<br>Recibe: '+esc(d.recibe_nombre)+'</p><p>'+esc(d.receptor_verificado==='Sí'?'Receptor verificado':M.receivesObject(d)?'Recepción del vigilante; todavía no entregado al destinatario':'Receptor pendiente de verificar')+'</p></div>';
     if(d.personas_salen?.length) html+='<p><b>Personas que salen:</b> '+esc((d.personas||[]).filter(p=>d.personas_salen.includes(p.id)).map(p=>p.nombre).join(', '))+'</p>';
     if(d.vehiculo_sale) html+='<p><b>Sale el vehículo:</b> '+esc(d.vehiculo_sale)+'</p>';
     if(d.devolvio_tag) html+='<p><b>Devuelve tag:</b> '+esc(d.devolvio_tag)+' · '+esc(d.incidencia_tag)+'</p>';
@@ -668,7 +668,7 @@ function objectPhotoMarkup(photo) {
 function objectPhotoEditor(data) {
   return objectPhotoMarkup(data.foto_objeto || data.objeto_recuperado?.foto_objeto)+
     '<label for="object-photo-kind">¿Qué aparece en la foto?</label>'+
-    '<select id="object-photo-kind"><option value="evidence">Objeto</option><option value="text">Etiqueta o referencia</option><option value="plate">Placa</option><option value="ine">INE · solo leer nombre</option></select>'+
+    '<select id="object-photo-kind"><option value="evidence">Solo objeto</option><option value="combined">Objeto + identificación · guardar foto y leer nombre</option><option value="text">Etiqueta o referencia</option><option value="plate">Placa</option><option value="ine">INE · solo leer nombre</option></select>'+
     '<div class="photo-actions"><label class="btn photo-file">Elegir foto<input type="file" data-object-photo-file accept="image/*"></label>'+button('Tomar foto','object-photo-camera')+'</div>'+
     '<p role="status" id="object-photo-status"></p><div id="object-photo-review" hidden>'+
     '<label for="object-photo-value">Dato sugerido</label><input id="object-photo-value" maxlength="120">'+button('Usar dato','object-photo-apply')+'</div>';
@@ -684,6 +684,7 @@ async function captureObjectPhoto(load) {
   const {signal}=state.controller;
   const active=()=>draft===owner && view==='wizard' && !signal.aborted && status.isConnected;
   review.hidden=true;
+  review.querySelector('label').textContent='Dato sugerido';
   try {
     const image=await load();
     if(!image || !active())return;
@@ -692,6 +693,7 @@ async function captureObjectPhoto(load) {
       if(!active())return;
       recordChange('foto_objeto',photo.id,owner.data.foto_objeto?.id);
       owner.data.foto_objeto=photo;
+      delete owner.data.receptor_verificado;
       app.querySelector('img[data-object-photo]')?.remove();
       app.querySelector('#object-photo-kind').previousElementSibling.insertAdjacentHTML('beforebegin',objectPhotoMarkup(photo));
       Photos.showPhotos(app);
@@ -699,7 +701,15 @@ async function captureObjectPhoto(load) {
     if(kind==='evidence'){status.textContent='Foto lista para guardar.';return;}
     status.textContent='Leyendo la foto…';
     let value;
-    if(kind==='plate'){
+    if(kind==='combined'){
+      const {readIdentity}=await import('./lectura-identificacion.js?v=caseta-turno-38');
+      const result=await readIdentity(image,{signal});
+      if(!active())return;
+      value=result.name;
+      const role=owner.data.movimiento_objeto==='Registrar objeto encontrado'?'Titular del objeto':M.receivesObject(owner.data)?'Entrega':'Recibe';
+      review.querySelector('label').textContent=[role,result.type].filter(Boolean).join(' · ');
+      if(result.type)owner.data.foto_objeto.tipo_documento=result.type;
+    }else if(kind==='plate'){
       const {readVehiclePlate}=await import('./lectura-vehiculo.js?v=caseta-placa-47');
       value=await readVehiclePlate(await Photos.photoBlob(owner.data.foto_objeto.id),{signal});
     }else{
@@ -722,8 +732,9 @@ function useObjectPhotoValue() {
   const value=review.querySelector('input').value.trim();
   if(!value)return;
   const data=draft.data;
-  const key=state.kind==='ine'?(data.movimiento_objeto==='Registrar objeto encontrado'?'titular_objeto':M.receivesObject(data)?'entrega_nombre':'recibe_nombre')
+  const key=(state.kind==='ine'||state.kind==='combined')?(data.movimiento_objeto==='Registrar objeto encontrado'?'titular_objeto':M.receivesObject(data)?'entrega_nombre':'recibe_nombre')
     :M.receivesObject(data)?'referencia_objeto':'referencia_entrega';
+  if(key==='recibe_nombre' && value!==data[key])delete data.receptor_verificado;
   recordChange(key,value,data[key]);
   data[key]=value;
   review.hidden=true;

@@ -29,7 +29,7 @@
     <Campo tipo="opcion" etiqueta="¿Qué movimiento?" name="movimiento_objeto" obligatorio="true" invalida="objeto_id objeto_recuperado tipo_objeto descripcion_objeto cantidad_objeto referencia_objeto entrega_nombre recibe_nombre receptor_verificado foto_objeto referencia_entrega lugar_hallazgo titular_objeto destinos">
       <Opcion>Recibir en caseta</Opcion><Opcion>Registrar objeto encontrado</Opcion><Opcion>Entregar desde caseta</Opcion><Opcion>Devolución</Opcion>
     </Campo>
-    <Campo tipo="referencia" catalogo="objetos" etiqueta="Busca el objeto en resguardo" name="objeto_id" obligatorio="true" condicion_movimiento_objeto="Entregar desde caseta|Devolución" accion="recuperar_objeto" invalida="recibe_nombre receptor_verificado"/>
+    <Campo tipo="referencia" catalogo="objetos" etiqueta="Busca el objeto en resguardo" name="objeto_id" obligatorio="true" condicion_movimiento_objeto="Entregar desde caseta|Devolución" accion="recuperar_objeto" invalida="objeto_recuperado foto_objeto referencia_entrega recibe_nombre receptor_verificado"/>
     <Campo tipo="opcion" etiqueta="¿Qué objeto recibes?" name="tipo_objeto" condicion_movimiento_objeto="Recibir en caseta|Registrar objeto encontrado" obligatorio="true">
       <Opcion>Tag</Opcion><Opcion>Llaves</Opcion><Opcion>Paquete</Opcion><Opcion>Mercancía</Opcion><Opcion>Documento</Opcion><Opcion>Otro</Opcion>
     </Campo>
@@ -41,7 +41,7 @@
     <Campo tipo="texto" etiqueta="Referencia, número o guía" name="referencia_objeto" condicion_movimiento_objeto="Recibir en caseta|Registrar objeto encontrado"/>
     <Campo tipo="texto" etiqueta="Referencia o placa de la entrega (opcional)" name="referencia_entrega" condicion_movimiento_objeto="Entregar desde caseta|Devolución"/>
     <Campo tipo="texto" etiqueta="¿Quién entrega?" name="entrega_nombre" condicion_movimiento_objeto="Recibir en caseta" obligatorio="true"/>
-    <Campo tipo="texto" etiqueta="¿Quién recibe? (vigilante o destinatario)" name="recibe_nombre" obligatorio="true"/>
+    <Campo tipo="texto" etiqueta="¿Quién recibe? (vigilante o destinatario)" name="recibe_nombre" invalida="receptor_verificado" obligatorio="true"/>
     <Campo tipo="si_no" etiqueta="¿Verificaste la identidad y relación del receptor con el destino?" name="receptor_verificado" condicion_movimiento_objeto="Entregar desde caseta|Devolución" obligatorio="true"/>
   </Grupo>
   <Grupo nombre="Servicio" condicion_operacion="emergencia">
