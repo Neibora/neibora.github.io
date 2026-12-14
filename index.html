@@ -1,165 +1,97 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="es-MX">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-
-  <meta name="description" content="Página web informativa">
-  <meta name="keywords" content="Administración y gestión de condominios.">
-  <meta name="author" content="Panax IT">
-  <meta name="debug" content="true">
-
-  <meta property="og:site_name" content="neibora.com" />
-  <meta property="og:site" content="" />
-  <meta property="og:title" content="" />
-  <meta property="og:description" content="" />
-  <meta property="og:image" content="" />
-  <meta property="og:url" content="" />
-  <meta name="twitter:card" content="summary_large_image">
-
-  <!-- Title -->
-  <title>Neibora</title>
-
-  <!-- Styles -->
-  <link rel="xover-manifest" href="manifest.json?v=260728_1525">
-  <!-- <link rel="xover-manifest" href="/.manifest?v=260728_1525"> -->
-
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;700&display=swap" rel="stylesheet">
-  <link href="./css/bootstrap.min.css" rel="stylesheet">
-  <link href="./css/fontawesome-all.min.css" rel="stylesheet">
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
-  <link href="./css/aos.min.css" rel="stylesheet">
-  <link href="./css/swiper.css" rel="stylesheet">
-
-  <link href="./css/style.css?v=260728_1525" rel="stylesheet">
-  <script type="text/javascript" src="xover/xo.js?v=260728_1525"></script>
-  <script type="text/javascript" src="custom.js?v=260728_1525"></script>
-  <script type="text/javascript" src="socket.io.js?v=260728_1525"></script>
-  <link rel="icon" href="./assets/img/favicon.png" type="image/x-icon" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neibora | Administración integral de condominios</title>
+  <meta name="description" content="Administración integral de condominios con gestión financiera, supervisión operativa y comunicación con residentes.">
+  <link rel="canonical" href="https://neibora.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:site_name" content="Neibora">
+  <meta property="og:title" content="Neibora | Administración integral de condominios">
+  <meta property="og:description" content="Gestión financiera, supervisión operativa y comunicación con residentes.">
+  <meta property="og:url" content="https://neibora.com/">
+  <meta property="og:image" content="https://neibora.com/assets/img/logo_redes.jpg">
+  <meta property="og:image:alt" content="Símbolo de Neibora">
+  <link rel="icon" href="./assets/img/favicon.png" type="image/png">
+  <link rel="stylesheet" href="./css/portada.css">
 </head>
-<body class="styled-scroll">
-    <!-- Navbar -->
-    <nav id="navbar" class="navbar navbar-expand-lg fixed-top navbar-dark" aria-label="Main navigation" xo-source="navbar.html">
-    </nav>
-    <main>
-        <!-- Principal -->
-        <section class="home py-5 d-flex" id="header" style="padding-top: 1rem !important;">
-            <style>
-                section {
-                    display: flex;
-                    flex-direction: column;
-                    padding-inline: 1rem;
-                    padding-block: 2rem;
-                    font-size: 1.4rem;
-                }
-
-                    section li {
-                        font-size: 1.3rem;
-                    }
-
-                    section .row > div {
-                        padding-top: 1rem;
-                        padding-bottom: 1rem;
-                    }
-
-                    section em {
-                        font-size: 1.1rem;
-                        margin-block: 3rem 1rem;
-                    }
-
-                    section .title {
-                        min-width: 300px;
-                        text-align: center;
-                        align-self: center;
-                        color: white;
-                    }
-
-                    section:nth-child(even) {
-                        background-image: url(./assets/img/2.jpg);
-                        color: black;
-                        background-size: cover;
-                    }
-
-                section {
-                    background-size: cover;
-                    background-position: center;
-                    background-repeat: no-repeat;
-                }
-
-                    section.home {
-                        background-image: url(./assets/img/home.jpg);
-                        background-size: cover;
-                        background-position: bottom;
-                        background-repeat: no-repeat;
-                        background-attachment: fixed;
-                        background-position-y: 30px;
-                    }
-            </style>
-            <div class="container-fluid text-light px-4 py-3" style="height: 77vh; position: relative;">
-                <h1 class="headline logo-container" data-aos="fade-right" style="text-align: center; max-width: 27vw;">
-                    <img class="logo" src="./assets/img/logo_vertical.png" style="max-width: 420px;" />
-                </h1>
-                <div class="py-3 h5" style="justify-content: end; display: flex; justify-content: end; display: flex; position: absolute; bottom: 3.5rem; width: 100%; font-size: 1rem; line-height: 1.5rem; max-width: 92vw; "><p class="para branded-message" data-aos="zoom-in" xo-source="#site" xo-stylesheet="resource.xslt" key="subtitulo" /></div>
-            </div>
-        </section>
-
-        <!-- Section3 -->
-        <section class="section-light d-flex align-items-center py-5" id="general">
-            <div class="container text-dark" xo-stylesheet="caracteristicas.xslt" xo-source="#caracteristicas">
-            </div>
-        </section>
-
-    </main>
-
-    <!-- Footer -->
-    <!--<section class="footer text-light">
-        <div class="container">
-            <div class="row" data-aos="fade-right">
-                <div class="col-12 py-2">
-                    <div class="d-flex align-items-evenly justify-content-center" style="gap:50px;">
-                        <div class="d-flex align-items-center py-2" data-bs-toggle="offcanvas" data-bs-target="#offcanvasBottom" aria-controls="offcanvasBottom">
-                            <i class="fas fa-caret-right"></i>
-                            <a href="#aviso_privacidad">
-                                <p class="ms-3">
-                                    Aviso de privacidad
-                                </p>
-                            </a>
-                        </div>
-                        <div class="d-flex align-items-center py-2" data-bs-toggle="offcanvas" data-bs-target="#offcanvasBottom" aria-controls="offcanvasBottom">
-                            <i class="fas fa-caret-right"></i>
-                            <a href="#codigo_etica">
-                                <p class="ms-3">
-                                    Código de ética
-                                </p>
-                            </a>
-                        </div>
-                        <div class="d-flex align-items-center py-2" data-bs-toggle="offcanvas" data-bs-target="#offcanvasBottom" aria-controls="offcanvasBottom">
-                            <i class="fas fa-caret-right"></i>
-                            <a href="#terminos_condiciones">
-                                <p class="ms-3">
-                                    Términos y condiciones
-                                </p>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>-->
-
-    <div class="offcanvas offcanvas-bottom xo-skip-compare" tabindex="-1" id="offcanvasBottom" aria-labelledby="offcanvasBottomLabel" xo-stylesheet="content-manager.xslt" xo-source="active">
+<body>
+  <a class="skip-link" href="#contenido">Ir al contenido</a>
+  <header id="header" class="site-header">
+    <div class="wrap header-row">
+      <a href="/" class="brand">
+        <img src="./assets/img/brand.png" width="378" height="98" alt="Neibora">
+      </a>
+      <nav aria-label="Navegación principal">
+        <a href="#servicios">Servicios</a>
+        <a href="#contacto">Contacto</a>
+      </nav>
     </div>
+  </header>
 
-    <!-- Bottom -->
-    <footer xo-source="footer.html"></footer>
-    <!-- end of back to top button -->
-    <!-- Scripts -->
-    <script src="./js/bootstrap.min.js"></script><!-- Bootstrap framework -->
-    <!-- <script src="./js/purecounter.min.js"></script>  -->
-    <!-- Purecounter counter for statistics numbers -->
-    <script src="./js/swiper.min.js"></script>
-    <!-- Swiper for image and text sliders -->
-    <script src="./js/aos.js"></script>
-    <!-- AOS on Animation Scroll -->
+  <main id="contenido">
+    <section class="hero" aria-labelledby="titulo">
+      <div class="wrap hero-layout">
+        <div>
+          <h1 id="titulo">Administración integral de condominios</h1>
+          <p>Gestionamos las finanzas y la operación diaria de tu comunidad, con seguimiento de incidencias y comunicación clara con los residentes.</p>
+          <a class="button" href="#contacto">Habla con nosotros</a>
+        </div>
+        <img class="hero-mark" src="./assets/img/logo_redes.jpg" width="250" height="250" alt="">
+      </div>
+    </section>
+
+    <section id="general" class="wrap services" aria-labelledby="servicios">
+      <h2 id="servicios">Servicios para tu condominio</h2>
+      <ul class="service-list">
+        <li>
+          <h3>Finanzas y cobranza</h3>
+          <p>Administración de cuotas, conciliación bancaria, estados de cuenta, convenios y seguimiento de cartera.</p>
+        </li>
+        <li>
+          <h3>Proveedores y mantenimiento</h3>
+          <p>Seguimiento de cotizaciones, contratos, facturas y pagos. Coordinación del mantenimiento y la conservación de áreas comunes.</p>
+        </li>
+        <li>
+          <h3>Supervisión operativa</h3>
+          <p>Recorridos, inspecciones y seguimiento de incidencias con bitácoras y evidencia fotográfica.</p>
+        </li>
+        <li>
+          <h3>Amenidades y documentos</h3>
+          <p>Coordinación de reservaciones y gestión de reglamentos, minutas, contratos y cartas de no adeudo.</p>
+        </li>
+        <li>
+          <h3>Comunicación y comunidad</h3>
+          <p>Avisos, seguimiento de solicitudes y apoyo para asambleas, comités y actividades comunitarias.</p>
+        </li>
+        <li>
+          <h3>Reportes y tecnología</h3>
+          <p>Reportes financieros y operativos, encuestas y herramientas digitales para dar seguimiento a la gestión.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section id="contacto" class="contact" aria-labelledby="contacto-titulo">
+      <div class="wrap">
+        <h2 id="contacto-titulo">Hablemos de tu condominio</h2>
+        <ul class="contact-links">
+          <li><a href="mailto:contacto@neibora.com">contacto@neibora.com</a></li>
+          <li><a href="tel:+524442864242">+52 444 286 4242</a></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <p>Neibora es un servicio operado por Panax Information Technologies, S.C.</p>
+      <nav aria-label="Redes sociales de Neibora">
+        <a href="https://www.instagram.com/neibora/">Instagram</a>
+        <a href="https://www.tiktok.com/@neibora">TikTok</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>
