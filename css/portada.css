@@ -34,10 +34,10 @@ a:focus-visible {
   inset: .5rem auto auto .5rem;
   background: #fff;
   padding: .55rem 1rem;
-  transform: translateY(-150%);
+  clip-path: inset(50%);
 }
 
-.skip-link:focus { transform: none; }
+.skip-link:focus { clip-path: none; }
 
 .wrap {
   width: min(100% - 2rem, 72rem);
