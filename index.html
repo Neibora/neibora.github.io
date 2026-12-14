@@ -36,6 +36,10 @@
   <script type="text/javascript" src="custom.js?v=260728_1525"></script>
   <script>
     window.addEventListener('xover-initializing', () => {
+      // Revalidate shared HTML fragments when XOver has an older copy in browser storage.
+      xover.manifest.settings['~navbar.html||~footer.html'] = {
+        headers: { 'Cache-Control': 'max-age=1' }
+      };
       xover.manifest.start = xover.manifest.start.filter(source => source !== '#ws' && source !== '#menu');
     }, { once: true });
     window.addEventListener('xover-initialized', () => {
