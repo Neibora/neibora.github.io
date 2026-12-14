@@ -72,16 +72,8 @@
   }
 }
 
-@font-face {
-  font-family: 'Montserrat';
-  src: url('../assets/fonts/Montserrat-Regular.woff2') format('woff2'), url('../assets/fonts/Montserrat-Regular.woff') format('woff');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
 body {
-  font-family: 'Montserrat', sans-serif !important;
+  font-family: sans-serif !important;
 }
 
 .branded-message {

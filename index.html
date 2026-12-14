@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es-MX">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
@@ -31,15 +31,23 @@
   <link href="./css/aos.min.css" rel="stylesheet">
   <link href="./css/swiper.css" rel="stylesheet">
 
-  <link href="./css/style.css?v=260728_1525" rel="stylesheet">
-  <script type="text/javascript" src="xover/xo.js?v=260728_1525"></script>
+  <link href="./css/style.css?v=261214" rel="stylesheet">
+  <script type="text/javascript" src="xover/xo.js?v=261214"></script>
   <script type="text/javascript" src="custom.js?v=260728_1525"></script>
-  <script type="text/javascript" src="socket.io.js?v=260728_1525"></script>
+  <script>
+    window.addEventListener('xover-initializing', () => {
+      xover.manifest.start = xover.manifest.start.filter(source => source !== '#ws' && source !== '#menu');
+    }, { once: true });
+    window.addEventListener('xover-initialized', () => {
+      const year = document.querySelector('footer [data-copyright-year]');
+      if (year) year.textContent = new Date().getFullYear();
+    }, { once: true });
+  </script>
   <link rel="icon" href="./assets/img/favicon.png" type="image/x-icon" />
 </head>
 <body class="styled-scroll">
     <!-- Navbar -->
-    <nav id="navbar" class="navbar navbar-expand-lg fixed-top navbar-dark" aria-label="Main navigation" xo-source="navbar.html">
+    <nav id="navbar" class="navbar navbar-expand-lg fixed-top navbar-dark" aria-label="Navegación principal" xo-source="navbar.html?v=261214">
     </nav>
     <main>
         <!-- Principal -->
@@ -75,7 +83,6 @@
                     }
 
                     section:nth-child(even) {
-                        background-image: url(./assets/img/2.jpg);
                         color: black;
                         background-size: cover;
                     }
@@ -97,7 +104,7 @@
             </style>
             <div class="container-fluid text-light px-4 py-3" style="height: 77vh; position: relative;">
                 <h1 class="headline logo-container" data-aos="fade-right" style="text-align: center; max-width: 27vw;">
-                    <img class="logo" src="./assets/img/logo_vertical.png" style="max-width: 420px;" />
+                    <img class="logo" src="./assets/img/logo_vertical.png" alt="Neibora" style="max-width: 420px;" />
                 </h1>
                 <div class="py-3 h5" style="justify-content: end; display: flex; justify-content: end; display: flex; position: absolute; bottom: 3.5rem; width: 100%; font-size: 1rem; line-height: 1.5rem; max-width: 92vw; "><p class="para branded-message" data-aos="zoom-in" xo-source="#site" xo-stylesheet="resource.xslt" key="subtitulo" /></div>
             </div>
@@ -151,7 +158,7 @@
     </div>
 
     <!-- Bottom -->
-    <footer xo-source="footer.html"></footer>
+    <footer xo-source="footer.html?v=261214"></footer>
     <!-- end of back to top button -->
     <!-- Scripts -->
     <script src="./js/bootstrap.min.js"></script><!-- Bootstrap framework -->
