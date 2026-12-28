@@ -389,8 +389,10 @@
 			const valid=()=>active()&&snapshot===data&&eligibleForDeparture(person)&&data.personas.includes(person)&&dialog.open&&view.open&&!abort.signal.aborted;
 			const dismiss=()=>{abort.abort();view.remove();};
 			controller.signal.addEventListener('abort',dismiss,{once:true});
-			dialog.addEventListener('close',()=>view.close(),{signal:abort.signal});
+			dialog.addEventListener('close',()=>{if(!dialog.open)view.close();},{signal:abort.signal});
 			view.onclose=()=>{
+				// XOver reabre el diálogo al insertarlo para aplicar el fondo modal.
+				if(view.open)return;
 				abort.abort();
 				controller.signal.removeEventListener('abort',dismiss);
 				view.remove();
