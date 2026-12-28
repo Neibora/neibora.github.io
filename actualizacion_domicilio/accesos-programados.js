@@ -4,18 +4,21 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  if(!target)return
  const methods=()=>Array.isArray(current?.metodos)?current.metodos.filter(m=>
   m?.clave&&m.etiqueta&&Array.isArray(m.campos)&&Array.isArray(m.destinos)&&Array.isArray(m.operaciones)&&Array.isArray(m.puntos)):[]
+ const assigned=(person,method)=>current?.accesos.some(a=>a.tipo===method.clave&&a.personaId===person.id)
  const supported=m=>{
   const r=m.reglas
   if(!r||!Array.isArray(r.dias)||!r.dias.length||!r.dias.every(d=>Number.isInteger(d)&&d>=1&&d<=7))return false
-  if(!['nombre','desde','hasta','horarios'].every(key=>m.campos.includes(key)))return false
-  if(!r.zonaHoraria||!Number.isInteger(r.maxFranjas)||r.maxFranjas<1||!r.nombreMax||!(r.horaMin<r.horaMax))return false
+  const photo=m.campos.includes('foto')
+  if(photo&&(!m.destinos.includes('persona')||!m.campos.includes('sinRestriccion')))return false
+  if(!['desde','hasta','horarios'].every(key=>m.campos.includes(key)))return false
+  if(!r.zonaHoraria||!Number.isInteger(r.maxFranjas)||r.maxFranjas<1||(!photo&&(!r.nombreMax||!m.campos.includes('nombre')))||!(r.horaMin<r.horaMax))return false
   if(m.campos.includes('numero')&&!r.numeroMax)return false
-  return m.puntos.length===0 && m.campos.every(key=>['nombre','desde','hasta','horarios','activo','numero','tagId'].includes(key))
+  return m.puntos.length===0 && m.campos.every(key=>['nombre','desde','hasta','horarios','activo','numero','tagId','foto','sinRestriccion'].includes(key))
  }
  function options(person,item){
   const destination=person?'persona':'domicilio'
   return methods().filter(m=>supported(m)&&m.destinos.includes(destination)&&
-    (item?m.clave===item.tipo&&m.operaciones.includes('editar'):m.operaciones.includes('alta')))
+    (item?m.clave===item.tipo&&m.operaciones.includes('editar'):!m.campos.includes('foto')&&m.operaciones.includes('alta')))
  }
  const days=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']
  const full=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo']
@@ -57,14 +60,16 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   for(const item of items){
    const config=configured.find(m=>m.clave===item.tipo)
    const row=element('article'),info=element('div')
-   info.append(element('strong',item.nombre+' · '+config.etiqueta))
+   const facial=config.campos.includes('foto')
+   info.append(element('strong',facial?config.etiqueta:item.nombre+' · '+config.etiqueta))
    const tag=config.campos.includes('tagId')&&home().tags.find(t=>t.id===item.tagId)
    if(tag)info.append(element('small',home().permisos.administrador&&tag.numero?String(tag.numero):tag.etiqueta))
    if(config.campos.includes('numero')&&item.numero)info.append(element('small',item.numero))
    if(!person)info.append(element('small',ownerOf(item)))
-   info.append(element('small',date(item.desde)+' – '+date(item.hasta)),element('small',describe(item.horarios)))
-   row.append(info,element('small',!item.activo?'Pausado':item.hasta<today(config.reglas.zonaHoraria)?'Vencido':'Programado'))
-   if(current.puedeGuardar&&item.puedeEditar!==false&&options(person,item).length)row.append(button('Editar regla',e=>{e.stopPropagation();edit(person,item)}))
+   if(facial&&item.sinRestriccion===true)info.append(element('small','Sin restricción horaria'))
+   else info.append(element('small',date(item.desde)+' – '+date(item.hasta)),element('small',describe(item.horarios||[])))
+   row.append(info,element('small',!item.activo?'Pausado':item.hasta&&item.hasta<today(config.reglas.zonaHoraria)?'Vencido':facial&&item.sinRestriccion?'Habilitado':'Programado'))
+   if(current.puedeGuardar&&item.puedeEditar!==false&&options(person,item).length)row.append(button(facial?'Editar horario':'Editar regla',e=>{e.stopPropagation();edit(person,item)}))
    host.append(row)
   }
  }
@@ -112,6 +117,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   if(!active()||!home()||!current?.puedeGuardar)return
   const choices=options(person,item)
   if(!choices.length)return
+  const facial=!!item&&choices[0].campos.includes('foto')
   let method,rules
   const dialog=modal=element('dialog','','home-panel schedule-editor')
   const header=element('header'),content=element('section'),form=element('form'),preview=element('div')
@@ -130,7 +136,10 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const assignee=field(top,'Asignar a','personaId','select')
   assignee.disabled=!!person
   const name=field(top,'Nombre del acceso','nombre','text',item?.nombre||'')
-  name.required=true
+  name.required=!facial
+  name.parentElement.hidden=facial
+  name.disabled=facial
+  if(facial)name.value=item.nombre||choices[0].etiqueta
   name.placeholder='Ej. Invitados de la fiesta'
   const tag=field(top,'Tag del domicilio','tagId','select')
   tag.add(new Option('Selecciona una tag',''))
@@ -179,6 +188,21 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   enabled.append(check,' Regla habilitada')
   const add=button('Agregar horario',()=>interval(emptyHours()))
   const limits=element('small')
+  const toggle=element('label','','schedule-active'),restricted=element('input')
+  restricted.type='checkbox'
+  restricted.checked=item?.sinRestriccion!==true
+  toggle.append(restricted,' Restringir por días y horario')
+  toggle.hidden=!facial
+  restricted.onchange=()=>{
+   const hide=facial&&!restricted.checked
+   for(const input of [start,end]){
+    input.disabled=hide
+    input.parentElement.hidden=hide
+   }
+   schedules.hidden=limits.hidden=hide
+   for(const box of schedules.children)box.disabled=hide
+   add.hidden=hide||rules.maxFranjas<=1
+  }
   const emptyHours=()=>({dias:[],inicio:rules.horaMin,fin:rules.horaMax})
   credential.onchange=()=>{
    const next=choices.find(c=>c.clave===credential.value)
@@ -191,7 +215,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(!person&&method.destinos.includes('domicilio'))assignee.add(new Option('Domicilio · Sin persona',''))
    if(method.destinos.includes('persona'))for(const p of home().personas)assignee.add(new Option(p.nombre,p.id))
    assignee.value=assigned
-   name.maxLength=rules.nombreMax
+   if(!facial)name.maxLength=rules.nombreMax
    for(const [input,key] of [[number,'numero'],[tag,'tagId']]){
     const allowed=method.campos.includes(key)
     input.parentElement.hidden=!allowed
@@ -203,7 +227,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     number.maxLength=rules.numeroMax
    }
    enabled.hidden=!method.campos.includes('activo')||!method.operaciones.includes('desactivar')
-   if(first&&!item)start.value=end.value=today(rules.zonaHoraria)
+   if(first&&(!item||facial&&item.sinRestriccion))start.value=end.value=today(rules.zonaHoraria)
    start.onchange=()=>{
     if(end.value<start.value)end.value=start.value
     end.min=start.value
@@ -216,9 +240,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    }
    start.onchange()
    schedules.replaceChildren()
-   const initial=item?groupHours(item.horarios):[emptyHours()]
+   const initial=item&&item.horarios?.length?groupHours(item.horarios):[emptyHours()]
    initial.forEach(interval)
-   add.hidden=rules.maxFranjas<=1
+   restricted.onchange()
    const parts=[rules.zonaHoraria.replaceAll('_',' '),rules.horaMin+'–'+rules.horaMax,'Hasta '+rules.maxFranjas+' franjas semanales']
    if(rules.maxDias)parts.push('Vigencia máxima de '+rules.maxDias+' días')
    if(rules.horaMax==='24:00')parts.push('00:00 como fin indica medianoche')
@@ -229,7 +253,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const review=element('button','Revisar regla','primary')
   review.type='submit'
   footer.append(review)
-  form.append(schedules,add,enabled,limits,footer)
+  form.append(toggle,schedules,add,enabled,limits,footer)
   let busy=false
   dialog.oncancel=e=>{if(busy)e.preventDefault()}
   dialog.onclose=()=>{dialog.remove();if(modal===dialog)modal=null}
@@ -238,9 +262,10 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(!active()||busy)return
    if(!name.value.trim())return fail('Escribe un nombre para este acceso.')
    if(name.value.trim().length>rules.nombreMax)return fail('Revisa la longitud del nombre.')
-   if(start.value>end.value)return fail('Revisa las fechas de vigencia.')
+   if((!facial||restricted.checked)&&start.value>end.value)return fail('Revisa las fechas de vigencia.')
    if(assignee.selectedIndex<0)return fail('Selecciona una persona vigente o el domicilio.')
-   const groups=[...schedules.children].map(box=>box.read())
+   const unlimited=facial&&!restricted.checked
+   const groups=unlimited?[]:[...schedules.children].map(box=>box.read())
    if(groups.some(hours=>!hours.length))return fail('Elige al menos un día en cada horario.')
    const hours=groups.flat().sort((a,b)=>a.dia-b.dia||a.inicio.localeCompare(b.inicio))
    if(hours.length>rules.maxFranjas)return fail('Se superó el máximo de franjas semanales.')
@@ -259,6 +284,14 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     desde:start.value,hasta:end.value,horarios:hours,activo:check.checked,confirmar:true,solicitudId:crypto.randomUUID()}
    if(method.campos.includes('tagId')&&!tag.value)return fail('Selecciona una tag de esta vivienda.')
    if(item)Object.assign(payload,{id:item.id,version:item.version})
+   if(facial){
+    payload.sinRestriccion=unlimited
+    if(unlimited){
+     delete payload.desde
+     delete payload.hasta
+     delete payload.horarios
+    }
+   }
    const actions=element('footer')
    const back=button('Corregir',()=>{form.hidden=false;preview.hidden=true;notice.textContent=''})
    const save=button('Guardar regla',async()=>{
@@ -291,7 +324,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    preview.hidden=false
    const reference=method.campos.includes('tagId')?tag.selectedOptions[0].textContent:method.campos.includes('numero')?number.value:''
    preview.replaceChildren(element('h3',payload.nombre),element('p',ownerOf(payload)),element('p',method.etiqueta+' '+reference),
-    element('p',date(payload.desde)+' – '+date(payload.hasta)),element('p',describe(hours)),
+    element('p',unlimited?'Sin restricción horaria':date(payload.desde)+' – '+date(payload.hasta)),element('p',describe(hours)),
     element('small',(payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
    dialog.scrollTop=0
    back.focus()
@@ -302,5 +335,5 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   dialog.showModal()
  }
  root.querySelector('[data-tab="accesos"]').addEventListener('click',()=>load(),{signal})
- return {reset,attach,load,methods}
+ return {reset,attach,load,methods,assigned}
 }

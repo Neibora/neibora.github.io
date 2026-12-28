@@ -50,7 +50,7 @@ window.homeFiscal = function({root,uuid,active,signal,fetchHome,element,button,f
    const response=await fetchHome({factura:file.id},read.signal)
    if([401,403].includes(response.status)){
     reset()
-    target.append(element('p','No se pudo confirmar el permiso de descarga.'),button('Volver a consultar datos fiscales',load))
+    target.append(element('p',response.status===401?'Inicia sesión de nuevo para descargar la factura.':'Tu cuenta no tiene permiso para descargar la factura.'),button('Volver a consultar datos fiscales',load))
     return
    }
    const type=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
@@ -171,7 +171,7 @@ window.homeFiscal = function({root,uuid,active,signal,fetchHome,element,button,f
      if(['401','403'].includes(error.message)){
       modal.close()
       reset()
-      target.append(element('p','Tu cuenta no tiene permiso para guardar estos datos.'),button('Volver a consultar datos fiscales',load))
+      target.append(element('p',error.message==='401'?'Inicia sesión de nuevo para guardar estos datos.':'Tu cuenta no tiene permiso para guardar estos datos.'),button('Volver a consultar datos fiscales',load))
       return
      }
      status.textContent=error.message==='409'?'La ficha cambió o ya hay un RFC registrado. Cierra y actualiza los datos fiscales.':
@@ -270,8 +270,8 @@ window.homeFiscal = function({root,uuid,active,signal,fetchHome,element,button,f
    render(data)
   }catch(error){
    if(!active()||read.signal.aborted)return
-   const denied=['401','403'].includes(error.message)
-   target.replaceChildren(element('p',denied?'Tu cuenta no tiene acceso a los datos fiscales de esta vivienda.':'No fue posible consultar los datos fiscales.'),button('Volver a consultar datos fiscales',load))
+   const denied=error.message==='403'
+   target.replaceChildren(element('p',error.message==='401'?'Inicia sesión de nuevo para consultar los datos fiscales.':denied?'Tu cuenta no tiene acceso a los datos fiscales de esta vivienda.':'No fue posible consultar los datos fiscales.'),button('Volver a consultar datos fiscales',load))
   }finally{if(pending===read){pending=null;updateViewer()}}
  }
  return {load,reset,attach}

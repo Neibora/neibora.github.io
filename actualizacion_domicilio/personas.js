@@ -302,7 +302,7 @@
 			return {group,selected:()=>checks.filter(c=>c.checked).map(c=>c.value)};
 		}
 		function edit(tipo,person,readOnly=false,pick=false) {
-			const {form,footer,save}=editor(person?(readOnly?'Ficha de ':'Editar · ')+person.nombre:'Agregar persona','Guardar datos');
+			const {form,footer,save}=editor(person?person.nombre:'Agregar persona','Guardar datos');
 			const layout=element('div','','person-layout');
 			const navigation=element('nav','','person-menu');
 			navigation.setAttribute('aria-label','Secciones de la persona');
@@ -358,7 +358,11 @@
 				photoArea.replaceChildren();
 				const method=facial();
 				if(!method)return;
-				photoArea.append(element('h5',method.etiqueta),element('p',photoStatus(person)));
+				if(!schedules.assigned(person,method)){
+					photoArea.append(element('h5',method.etiqueta));
+					if(!person.tieneFoto&&method.campos.includes('sinRestriccion'))photoArea.append(element('p','La primera foto asigna el acceso sin restricción horaria en Neibora. Después puedes limitarlo aquí.'));
+				}
+				photoArea.append(element('p',photoStatus(person)));
 				if(canPhoto(person))photoArea.append(button('Gestionar foto',()=>select(0)));
 			}
 			if(person)fiscal?.attach(details,person.id);
@@ -492,6 +496,7 @@
 						const label=element('label');
 						label.append(consent,' Autorizo el uso de esta foto para acceso facial. La foto se guardará en Neibora. El envío al lector está deshabilitado.');
 						tools.append(label);
+						if(facial().campos.includes('sinRestriccion'))tools.append(element('small','La primera foto asigna acceso facial sin restricción horaria en Neibora. Reemplazarla conserva las restricciones y pausas.'));
 					}else{
 						tools.append(element('small','Foto frontal · JPG o PNG hasta 5 MB'));
 						if(!reading&&person?.puedeEliminarFoto===true&&person.tieneFoto&&facial().operaciones.includes('eliminarFoto')){
