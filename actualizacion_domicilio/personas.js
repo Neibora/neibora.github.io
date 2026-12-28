@@ -255,7 +255,7 @@
 					const status=result.guardado!==true?'No se confirmó el guardado. Revisa la ficha antes de reintentar.':
 						confirmed?'Foto guardada en Neibora y registro confirmado por el lector.':
 						'Foto guardada en Neibora. Registro en el lector sin confirmar.';
-					await load(result.mensajeFoto||status);
+					await load([result.mensajeFoto||status,doorStatus(result,payload.enviarAlLector&&facial()?.reglas.puertasGenerales===true)].filter(Boolean).join(' '));
 					return;
 				}
 				const pending=result.pendiente===true || (payload.foto && result.verificado!==true && result.estadoFoto!=='registrada');
@@ -468,6 +468,12 @@
 		function canPhoto(person){
 			return facial() && data?.permisos.fotos===true && (person?person.puedeFoto===true:data.permisos.alta===true);
 		}
+		function doorStatus(record,expected=false){
+			if(record.mensajePuertas)return record.mensajePuertas;
+			if(record.puertasVerificadas===true)return 'Permisos de puertas generales verificados en el lector.';
+			if(expected||record.puertasVerificadas===false)return 'Permisos de puertas generales sin confirmar.';
+			return '';
+		}
 		function photoStatus(person){
 			return person?.mensajeFoto||({
 				pendiente_vinculo:'Pendiente de verificar la identidad.',
@@ -525,7 +531,7 @@
 			consent.type='checkbox';
 			const reader=element('input');
 			reader.type='checkbox';
-			const allowReader=()=>!person&&data?.permisos.envioFacialAlta===true&&canPhoto(null)&&choices.selected().length===1&&choices.selected()[0]==='ocupante';
+			const allowReader=()=>!person&&data?.permisos.envioFacialAlta===true&&canPhoto(null)&&choices.selected().includes('ocupante');
 			const resetReader=()=>{reader.checked=false;if(original)render();};
 			let original='',reading=false,invalid=false,editing=false;
 			function validate(){
@@ -586,7 +592,10 @@
 						tools.append(label);
 						if(allowReader()){
 							const send=element('label');
-							send.append(reader,' Autorizo también enviar una copia optimizada al lector para registrar el acceso facial de esta persona.');
+							const general=facial().reglas.puertasGenerales===true;
+							send.append(reader,general?
+								' Autorizo también enviar una copia optimizada al lector y habilitar el acceso facial a las puertas generales del coto según el horario de la persona.':
+								' Autorizo también enviar una copia optimizada al lector para registrar el acceso facial de esta persona.');
 							tools.append(send);
 						}else reader.checked=false;
 						if(facial().campos.includes('sinRestriccion'))tools.append(element('small','El acceso facial hereda el horario de la persona. Reemplazar la foto conserva las restricciones y pausas.'));
@@ -603,6 +612,8 @@
 				}
 				if(person&&!original){
 					tools.append(element('small',photoStatus(person)));
+					const doors=doorStatus(person);
+					if(doors)tools.append(element('small',doors));
 					if(person.puedeReanudarAltaFacial===true&&data.permisos.administrador===true&&person.tieneFoto&&!editing&&!reading&&!invalid&&person.estadoFoto!=='registrada'){
 						const resume=button('Reanudar registro facial',()=>{
 							if(dirty())return message('Guarda primero los cambios de la ficha.',true);
