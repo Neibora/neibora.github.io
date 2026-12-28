@@ -268,34 +268,30 @@
 			}
 		}
 
-		function reclassify(line) {
+		function reclassify(applications) {
 			const lot = xmlDocument.querySelector('cartera > lote');
 			const unit = neiboraUid(lot);
-			if (!line || !unit || xo.session.status !== 'authorized') return;
+			if (!applications.length || !unit || xo.session.status !== 'authorized') return;
 			const dialog = document.getElementById('reclass-template').content.firstElementChild.cloneNode(true);
 			dialog.onclose = () => { if (!dialog.open) dialog.remove(); };
 			document.body.append(dialog);
 			const form = dialog.querySelector('form');
-			const [select, input, cancel, submit] = form.elements;
+			const [source, select, input, cancel, submit] = form.elements;
 			const preview = form.querySelector('.preview');
 			const status = form.querySelector('[role=status]');
 			const cents = value => Math.round(Number(value)*100);
 			const currency = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
 			const money = value => currency.format(value/100);
-			const available = cents(attr(line,'monto'));
-			const charges = [...xmlDocument.querySelectorAll('estado-resultados > reclasificacion > cargo')]
-				.filter(node => attr(node,'id') && attr(node,'id') !== attr(line,'cargoId') && cents(attr(node,'saldo')) > 0);
-			form.querySelector('.origin').textContent = [attr(lot,'calle')+' '+attr(lot,'numero'),attr(line,'referencia'),
-				attr(line,'concepto'), money(available)].filter(Boolean).join(' · ');
-			select.replaceChildren(...charges.map(node => new Option(
-				[attr(node,'periodo'),attr(node,'concepto'),money(cents(attr(node,'saldo')))].filter(Boolean).join(' · '),attr(node,'id'))));
+			let line, available, charges;
+			source.parentElement.hidden = applications.length === 1;
+			source.replaceChildren(...applications.map((item,index) => new Option(
+				[attr(item,'lote'),attr(item,'concepto'),attr(item,'periodoAplicado'),money(cents(attr(item,'monto')))]
+					.filter(Boolean).join(' · '),String(index))));
 			let busy = false;
 			let refresh = false;
 			dialog.oncancel = event => { if (busy || refresh) event.preventDefault(); };
 			cancel.onclick = () => refresh ? location.reload() : dialog.close();
 			cancel.textContent = 'Cancelar';
-			status.textContent = charges.length ? '' : 'No hay otros cargos con saldo pendiente.';
-			select.disabled = input.disabled = !charges.length;
 			const balance = () => cents(attr(charges[select.selectedIndex],'saldo'));
 			function update() {
 				const amount = cents(input.value);
@@ -309,13 +305,28 @@
 				input.value = input.max = charges.length ? (Math.min(available,balance())/100).toFixed(2) : '';
 				update();
 			};
-			select.onchange();
+			source.onchange = () => {
+				line = applications[source.selectedIndex];
+				available = cents(attr(line,'monto'));
+				charges = [...xmlDocument.querySelectorAll('estado-resultados > reclasificacion > cargo')]
+					.filter(node => attr(node,'id') && attr(node,'id') !== attr(line,'cargoId') && cents(attr(node,'saldo')) > 0);
+				form.querySelector('.origin').textContent = [attr(lot,'calle')+' '+attr(lot,'numero'),attr(line,'referencia'),
+					attr(line,'concepto'), money(available)].filter(Boolean).join(' · ');
+				select.replaceChildren(...charges.map(node => new Option(
+					[attr(node,'periodo'),attr(node,'concepto'),money(cents(attr(node,'saldo')))].filter(Boolean).join(' · '),attr(node,'id'))));
+				status.textContent = charges.length ? '' : 'No hay otros cargos con saldo pendiente.';
+				select.disabled = input.disabled = !charges.length;
+				select.parentElement.hidden = input.parentElement.hidden = submit.hidden = !charges.length;
+				cancel.textContent = charges.length ? 'Cancelar' : 'Cerrar';
+				select.onchange();
+			};
+			source.onchange();
 			form.onsubmit = async event => {
 				event.preventDefault();
 				if (busy || refresh || submit.disabled || !form.checkValidity()) return;
 				const payload = {coto:development,uid:unit,aplicacionId:attr(line,'aplicacionId'),cargoId:select.value,
 					monto:(cents(input.value)/100).toFixed(2),solicitudId:crypto.randomUUID()};
-				busy = select.disabled = input.disabled = submit.disabled = cancel.disabled = true;
+				busy = source.disabled = select.disabled = input.disabled = submit.disabled = cancel.disabled = true;
 				status.textContent = 'Guardando reclasificación…';
 				try {
 					const url = new URL('/reclasificar.asp',xo.manifest.server.request);
@@ -367,10 +378,6 @@
 				row.setAttribute('domicilio', homes.size === 1 ? address : attr(line,'lote'));
 				row.setAttribute('concepto', attr(line,'concepto') || 'Abono');
 				row.setAttribute('cubierto', attr(line,'monto'));
-				if (!demo && attr(line,'aplicacionId') && neiboraUid(xmlDocument.querySelector('cartera > lote')) &&
-					xmlDocument.querySelector('estado-resultados > reclasificacion')) {
-					row.setAttribute('reclassIndex', allocation.childElementCount-1);
-				}
 				if (attr(line,'periodoAplicado')) row.setAttribute('periodo',attr(line,'periodoAplicado'));
 				cents += Math.round(Number(attr(line,'monto'))*100);
 			}
@@ -383,7 +390,7 @@
 
 		async function loadReceiptViews() {
 			const [summary, full] = await Promise.all(['resumen','recibo_pago'].map(async name =>
-				parse(await fetchText('/estado_cuenta/deps/recibo_pago/' + name + '.xslt?v=261228_recibo'), name)));
+				parse(await fetchText('/estado_cuenta/deps/recibo_pago/' + name + '.xslt?v=261228_destino'), name)));
 			// El polyfill transforma de forma síncrona, pero carga xsl:import en segundo plano.
 			// Resolvemos las plantillas compartidas antes del primer render.
 			const ns = 'http://www.w3.org/1999/XSL/Transform';
@@ -430,11 +437,12 @@
 			dialog.setAttribute('aria-label','Recibo de pago');
 			dialog.innerHTML = '<header><strong>Recibo de pago</strong><button type="button">Cerrar</button></header>' +
 				'<div class="receipt-view" aria-live="polite">Cargando recibo…</div>' +
-				'<footer class="no-print" hidden><button type="button">Ver documento</button><button type="button">Imprimir resumen</button></footer>';
-			const [close, toggle, print] = dialog.querySelectorAll('button');
+				'<footer class="no-print" hidden><button type="button">Ver documento</button><button type="button" hidden></button></footer>';
+			const [close, toggle, action] = dialog.querySelectorAll('button');
+			const applications = !demo && neiboraUid(xmlDocument.querySelector('cartera > lote')) ?
+				lines.filter(line => attr(line,'aplicacionId') && Number(attr(line,'monto')) > 0) : [];
 			const view = dialog.querySelector('.receipt-view');
 			close.onclick = () => dialog.close();
-			print.onclick = () => window.print();
 			dialog.addEventListener('close',()=>dialog.remove(),{once:true});
 			document.body.append(dialog);
 			dialog.showModal();
@@ -446,14 +454,15 @@
 					const fragment = views[Number(full)].transformToFragment(model,document);
 					if (!fragment?.firstElementChild) throw Error('Vista de recibo vacía');
 					view.replaceChildren(fragment);
-					for (const button of view.querySelectorAll('.receipt-summary [data-reclass]')) {
-						button.onclick = () => reclassify(lines[button.dataset.reclass]);
-					}
 					appendDocuments(view,lines);
 					if (demo) view.prepend('DEMOSTRACIÓN · SIN VALIDEZ');
 					dialog.classList.toggle('full-document', full);
 					toggle.textContent = full ? 'Ver resumen' : 'Ver documento';
-					print.textContent = full ? 'Imprimir recibo' : 'Imprimir resumen';
+					action.hidden = !full && !applications.length;
+					action.textContent = full ? 'Imprimir recibo' : 'Reclasificar';
+					action.onclick = full ? () => window.print() : () => reclassify(applications);
+					if (full) action.removeAttribute('aria-haspopup');
+					else action.setAttribute('aria-haspopup','dialog');
 					dialog.scrollTop = 0;
 				};
 				display(false);

@@ -75,8 +75,9 @@
 	<dialog id="reclassification" class="no-print" aria-labelledby="reclass-title">
 		<form>
 			<h2 id="reclass-title">Reclasificar abono</h2>
+			<label hidden>Aplicación de origen<select required></select></label>
 			<p class="origin"></p>
-			<label>Saldo pendiente por concepto al corte<select required></select></label>
+			<label>Destino del abono<select required></select></label>
 			<label>Monto a aplicar (MXN)<input type="number" required min="0.01" step="0.01" inputmode="decimal"></label>
 			<p class="preview" aria-live="polite"></p>
 			<p role="status"></p>
@@ -84,7 +85,7 @@
 		</form>
 	</dialog>
 	</template>
-	<link rel="stylesheet" href="directorio.css?v=261228_recibo">
-	<script src="estado_cuenta.js?v=261228_recibo"></script>
+	<link rel="stylesheet" href="directorio.css?v=261228_destino">
+	<script src="estado_cuenta.js?v=261228_destino"></script>
 </body>
 </html>
