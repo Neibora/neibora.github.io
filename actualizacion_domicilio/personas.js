@@ -347,9 +347,11 @@
 			const types=new Map(Object.entries({credencial:'Credencial personal',vinculo:'Vínculo',facial:'Rostro',qr:'QR',tag:'Tag',llavero:'Llavero',
 				tag_domicilio:'Tag del domicilio',sin_persona:'Sin persona',otros_vinculos:'Otros vínculos',
 				archivo:'Archivo',sincronizacion:'Sincronización',sin_clasificar:'Sin clasificar'}));
-			if(result?.ok!==true||result.uuid!==uuid||result.personaId!==String(person.id)||
-				typeof result.versionImpacto!=='string'||!/^[A-F0-9]{64}$/i.test(result.versionImpacto)||
-				![result.personales,result.conservar,result.pendientes].every(Array.isArray))throw Error();
+			if(result?.ok!==true)throw Error('respuesta');
+			if(typeof result.uuid!=='string'||result.uuid.toLowerCase()!==uuid)throw Error('domicilio');
+			if(result.personaId!==String(person.id))throw Error('vínculo');
+			if(typeof result.versionImpacto!=='string'||!/^[A-F0-9]{64}$/i.test(result.versionImpacto))throw Error('versión');
+			if(![result.personales,result.conservar,result.pendientes].every(Array.isArray))throw Error('inventario');
 			function line(row){
 				if(!types.has(row.tipo)||!Number.isSafeInteger(row.cantidad)||row.cantidad<1)throw Error();
 				return types.get(row.tipo)+' × '+row.cantidad;
@@ -459,7 +461,7 @@
 							if(!response.ok)throw Error(String(response.status));
 							const result=await response.json();
 							if(!valid())return;
-							if(result.ok!==true||result.uuid!==uuid||result.personaId!==payload.personaId||
+							if(result.ok!==true||typeof result.uuid!=='string'||result.uuid.toLowerCase()!==uuid||result.personaId!==payload.personaId||
 								result.ejecutada!==true||result.verificado!==true)throw Error();
 							verified=true;
 							await load('',false,fresh=>{
@@ -485,7 +487,11 @@
 					};
 					body.append(form);
 				}catch(error){
-					if(valid())status.textContent=['401','403'].includes(error.message)?'Sin permiso para consultar el impacto.':'Impacto sin verificar. Cierra y vuelve a consultar la ficha.';
+					if(!valid())return;
+					const detail=['respuesta','domicilio','vínculo','versión','inventario'].includes(error.message)?error.message:
+						/^\d{3}$/.test(error.message)?'HTTP '+error.message:'consulta';
+					status.textContent=['401','403'].includes(error.message)?'Sin permiso para consultar el impacto.':
+						'Impacto sin verificar ('+detail+'). Cierra y vuelve a consultar la ficha.';
 				}
 			}
 			loadImpact();
