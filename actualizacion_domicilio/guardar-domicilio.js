@@ -111,7 +111,7 @@
   e.preventDefault()
   current?.save()
  })
- window.homeAddress=({root,uuid,active,signal,url,element})=>{
+ window.homeAddress=({root,uuid,active,signal,element})=>{
   const group=root.querySelector('.address-fields')
   if(!group)return
   const fields=Object.fromEntries(keys.map(k=>[k,group.querySelector('[xo-slot="'+k+'"]')]))
@@ -173,6 +173,42 @@
    }
    sync()
   }
+  const endpoint=new URL(xo.manifest.server.domicilio)
+  endpoint.searchParams.set('FROM','Platform.Domicilio')
+  endpoint.searchParams.set('@uuid',uuid)
+  // XOver aplica Authorization de la sesión según la configuración de *.asp.
+  function createRequest(body){
+   const headers=new Headers({Accept:'application/json'})
+   if(body)headers.set('Content-Type','application/xml; charset=utf-8')
+   const request=new xo.Request(endpoint.href,{headers,method:body?'POST':'GET',body,cache:'no-store',redirect:'error'})
+   request.settings.resumable=false
+   return request
+  }
+  let sequence=0
+  async function load(readSignal,loader){
+   if(!live()||busy)return
+   const id=++sequence
+   receive(null)
+   const stop=AbortSignal.any([signal,readSignal,AbortSignal.timeout(30000)])
+   const request=createRequest()
+   const abort=()=>request.abort()
+   stop.addEventListener('abort',abort,{once:true})
+   request.trackers.add(loader)
+   try{
+    const result=await request.fetch()
+    if(!live()||id!==sequence||stop.aborted)return
+    if(result?.ok!==true||neiboraUid(result)!==uuid)throw Error()
+    if(!changed())note.textContent=''
+    receive(result)
+   }catch(error){
+    if(!live()||id!==sequence||readSignal.aborted)return
+    if(error?.status===401)window.portalUidLogin?.expired()
+    else if(!error?.json?.message&&error?.status!==403)note.textContent='No se pudo consultar el domicilio.'
+   }finally{
+    request.trackers.delete(loader)
+    stop.removeEventListener('abort',abort)
+   }
+  }
   function showAddress(){
    if(document.documentElement.dataset.domicilioTab!=='domicilio')root.querySelector('[data-tab="domicilio"]')?.click()
   }
@@ -200,12 +236,7 @@
    signal.addEventListener('abort',cancel,{once:true})
    async function send(body){
     if(cancelled||!live())throw new DOMException('','AbortError')
-    if(!xo.session.id_token)throw new Response(null,{status:401})
-    const headers=new Headers({Accept:'application/json',Username:xo.session.user_login,Authentication:xo.session.id_token})
-    if(body)headers.set('Content-Type','application/xml; charset=utf-8')
-    request=new xo.Request(url,{headers,method:body?'POST':'GET',body,cache:'no-store',redirect:'error'})
-    // Un conflicto de versión requiere revisión, nunca reenvío automático.
-    request.settings.resumable=false
+    request=createRequest(body)
     request.trackers.add(loader)
     const timer=setTimeout(()=>{timedOut=true;request.abort()},30000)
     try{
@@ -292,7 +323,7 @@
   },{capture:true,signal})
   signal.addEventListener('abort',()=>{if(current===editor){current=null;paint()}},{once:true})
   sync()
-  return {receive}
+  return {load}
  }
  window.homeAddress.deleted=model=>[...(models.get(model)?.deleted||[])]
 })()

@@ -80,10 +80,7 @@
 		const controller = new AbortController();
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
-		function addressPermission(permissions){
-			addressEditor?.receive(permissions?data:null);
-		}
-		const context={root,uuid,url,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,canPhoto,
+		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,canPhoto,
 			openPhoto:person=>edit(person?.tipo||'ocupante',person,!!person&&(data.permisos.editar!==true||person.puedeEditar===false)),
 			fetchHome:(params,signal,payload,method)=>{
 				if(!active()||!session.id_token)throw Error('401');
@@ -100,7 +97,6 @@
 		const fiscal=window.homeFiscal(context);
 		const schedules=window.homeSchedules(context);
 		const clear = () => {
-			addressPermission();
 			controller.abort();
 			events?.replaceChildren();
 			dialog.remove();
@@ -126,7 +122,6 @@
 				body:payload ? JSON.stringify(payload) : undefined});
 			if(response.status===401 && active())window.portalUidLogin?.expired();
 			if ([401,403].includes(response.status)) {
-				addressPermission();
 				events?.replaceChildren();
 				fiscal?.reset();
 				schedules?.reset();
@@ -213,20 +208,18 @@
 				}
 		}
 		async function load(info='',keep=false,checkResult=null) {
-			addressPermission();
 			if (dialog.open) dialog.close();
 			if(!keep)for (const group of groups) group.replaceChildren(element('p','Consultando la vivienda…'));
 			const read=new AbortController();
 			const loader=homeSpinner('Consultando la vivienda…',()=>read.abort(),root);
 			try {
-				const result = await request(null,read.signal);
+				const [result] = await Promise.all([request(null,read.signal),addressEditor?.load(read.signal,loader)]);
 				read.signal.throwIfAborted();
 				validate(result);
 				const refreshFiscal=!data || JSON.stringify(result.permisos)!==JSON.stringify(data.permisos);
 				schedules?.reset();
 				data=result;
 				list(checkResult?checkResult(result):info);
-				addressPermission(result.permisos);
 				if(refreshFiscal || info==='Datos guardados.')fiscal?.load();
 				schedules?.load();
 			} catch (error) {
