@@ -367,7 +367,8 @@
 			};
 		}
 		function eligibleForDeparture(person){
-			return person&&data?.permisos.administrador===true&&!person.esPropietario&&person.puedeEditar!==false&&
+			// La edición del padrón y la baja del vínculo tienen autorizaciones independientes.
+			return person&&data?.permisos.administrador===true&&!person.esPropietario&&
 				Array.isArray(person.roles)&&person.roles.length===1&&person.roles[0]==='inquilino';
 		}
 		function previewDeparture(person) {
@@ -965,7 +966,7 @@
 				row.append(portraitColumn(person),details);
 				const canEdit=rights.editar===true && person.puedeEditar!==false;
 				const canClassify=rights.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles);
-				if(canEdit||canClassify||rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto)
+				if(canEdit||canClassify||eligibleForDeparture(person)||rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto)
 					row.append(button(canEdit||canClassify?'Editar':'Ver ficha',()=>edit(person.tipo,person,!canEdit)));
 				trigger.append(row);
 			}
