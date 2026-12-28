@@ -250,12 +250,12 @@
 			message('Esperando confirmación…');
 			try {
 				const result=await request({...payload,solicitudId:crypto.randomUUID()});
-				if(payload.enviarAlLector){
+				if(payload.enviarAlLector||payload.accion==='reanudarAltaFacial'){
 					const confirmed=result.verificado===true&&result.estadoFoto==='registrada';
 					const status=result.guardado!==true?'No se confirmó el guardado. Revisa la ficha antes de reintentar.':
 						confirmed?'Foto guardada en Neibora y registro confirmado por el lector.':
 						'Foto guardada en Neibora. Registro en el lector sin confirmar.';
-					await load([status,result.mensajeFoto].filter(Boolean).join(' '));
+					await load(result.mensajeFoto||status);
 					return;
 				}
 				const pending=result.pendiente===true || (payload.foto && result.verificado!==true && result.estadoFoto!=='registrada');
@@ -357,7 +357,7 @@
 				if(index===0)personal.insertBefore(photoInput.box,name.parentElement);
 				if(index===2&&person)photoArea.append(photoInput.box);
 				photoInput.box.querySelector('.photo-access')?.toggleAttribute('hidden',index===2);
-				save.hidden=index>=3||index===2&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
+				save.hidden=index>=3||index===2&&!photoInput.payload().foto||readOnly&&(!canPhoto(person)||!roles.hidden);
 				sections.forEach(({tab,pane},i)=>{
 					pane.hidden=i!==index;
 					tab.setAttribute('aria-pressed',String(i===index));
@@ -378,7 +378,18 @@
 			const personal=section('Datos personales'),roles=section('Roles'),access=section('Credenciales y dispositivos'),hoursPane=section('Horarios'),tax=section('Datos fiscales');
 			const canClassify=!person || (data.permisos.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles));
 			if(person?.esPropietario)roles.append(element('small','Propietario · Solo consulta','owner'));
-			const choices=roleFields(roles,person?rolesOf(person):[tipo],canClassify&&!readOnly);
+			const choices=roleFields(roles,person?rolesOf(person):[tipo],canClassify);
+			if(readOnly&&canClassify){
+				const apply=button('Guardar roles',()=>{
+					const selected=choices.selected();
+					if(photoInput.payload().foto)return message('Guarda o descarta primero la foto seleccionada.',true);
+					if(!selected.length&&!person.esPropietario)return message('Selecciona al menos un rol.',true);
+					submit({accion:'clasificar',id:person.id,version:person.version,roles:selected},'Roles actualizados.');
+				},'primary');
+				apply.disabled=true;
+				choices.group.onchange=()=>{apply.disabled=choices.selected().join()===rolesOf(person).join();};
+				roles.append(apply);
+			}
 			roles.append(element('small','Marca Residente si vive aquí e Inquilino si renta la vivienda. Puedes marcar ambos.'));
 			let changedFields=false;
 			for(const pane of [personal,roles])pane.addEventListener('input',e=>{
@@ -390,7 +401,7 @@
 				personal.addEventListener('input',e=>{if(e.target.name==='nombre')photoInput.resetReader();});
 			}
 			photoInput.box.updateSave=()=>{
-				save.hidden=!tax.hidden||!hoursPane.hidden||!access.hidden&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
+				save.hidden=!tax.hidden||!hoursPane.hidden||!access.hidden&&!photoInput.payload().foto||readOnly&&(!canPhoto(person)||!roles.hidden);
 			};
 			personal.append(photoInput.box);
 			const name=field(personal,'Nombre completo','nombre','text',person?.nombre);
@@ -592,6 +603,18 @@
 				}
 				if(person&&!original){
 					tools.append(element('small',photoStatus(person)));
+					if(person.puedeReanudarAltaFacial===true&&data.permisos.administrador===true&&person.tieneFoto&&!editing&&!reading&&!invalid&&person.estadoFoto!=='registrada'){
+						const resume=button('Reanudar registro facial',()=>{
+							if(dirty())return message('Guarda primero los cambios de la ficha.',true);
+							const confirm=button('Confirmar envío',()=>{
+								if(busy||dirty()||original||!active()||person.puedeReanudarAltaFacial!==true)return;
+								submit({accion:'reanudarAltaFacial',id:person.id,version:person.version,confirmar:true},'Registro facial actualizado.');
+							},'primary');
+							resume.replaceWith(element('small','Se usará la foto ya guardada y el mismo identificador para completar el registro en el lector.'),confirm,button('Cancelar',render));
+							confirm.focus();
+						});
+						tools.append(resume);
+					}
 					if(person.estadoFoto==='registrada'&&!person.puedeEliminarFoto)tools.append(element('small','La baja del rostro en el lector aún no está disponible.'));
 				}
 				validate();
@@ -707,36 +730,15 @@
 				const initial=rolesOf(person);
 				details.append(element('strong',person.nombre));
 				if(person.esPropietario===true)details.append(element('small','Propietario · Solo consulta','owner'));
-				if(person.relacion && !/^propietario$/i.test(person.relacion) && !initial.some(id=>[roleNames[id],id].some(name=>name.toLowerCase()===person.relacion.toLowerCase())))details.append(element('small',person.relacion));
-				details.append(element('small',[person.telefono,person.correo].filter(Boolean).join(' · ')));
+				const assigned=initial.map(key=>roleNames[key]);
+				if(assigned.length)details.append(element('small',assigned.join(' · '),'assigned-roles'));
+				const contact=[person.telefono,person.correo].filter(Boolean).join(' · ');
+				if(contact)details.append(element('small',contact));
 				row.append(portraitColumn(person),details);
-				const enabled=rights.clasificar===true && person.puedeClasificar!==false;
-				const {group,selected}=roleFields(row,initial,enabled);
-				const actions=element('div','','person-actions');
-				row.append(actions);
-				if(enabled){
-					const save=button('Guardar roles',()=>{
-						const roles=selected();
-						if((!roles.length&&!person.esPropietario)||busy)return;
-						const {form,footer}=editor('Confirmar roles','Confirmar cambio');
-						form.append(element('p',person.nombre+' · '+(roles.map(key=>roleNames[key]).join(', ')||'Solo propietario')),element('p','La propiedad, los permisos y los accesos se conservarán.'),footer);
-						form.onsubmit=event=>{
-							event.preventDefault();
-							submit({accion:'clasificar',id:person.id,version:person.version,roles},'Roles actualizados.');
-						};
-					},'primary');
-					const hint=element('small','Selecciona al menos un rol.');
-					group.onchange=()=>{
-						const roles=selected();
-						save.hidden=(!roles.length&&!person.esPropietario)||roles.join()===initial.join();
-						hint.hidden=!!roles.length||person.esPropietario===true;
-					};
-					save.hidden=hint.hidden=true;
-					group.append(hint);
-					actions.append(save);
-				}
-				if (rights.editar===true && person.puedeEditar!==false) actions.append(button('Editar',()=>edit(person.tipo,person)));
-				else if(rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto)actions.append(button('Ver ficha',()=>edit(person.tipo,person,true)));
+				const canEdit=rights.editar===true && person.puedeEditar!==false;
+				const canClassify=rights.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles);
+				if(canEdit||canClassify||rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto)
+					row.append(button(canEdit||canClassify?'Editar':'Ver ficha',()=>edit(person.tipo,person,!canEdit)));
 				trigger.append(row);
 			}
 			if (!data.vehiculos?.length) vehicles.append(element('p',Array.isArray(data.vehiculos)?'No hay vehículos registrados.':'Registro de vehículos no disponible.'));
