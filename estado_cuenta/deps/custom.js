@@ -207,6 +207,7 @@ async function reloadWhenDialogsClose() {
 }
 
 xo.listener.on('change::#session:authorization', function () {
+    if (window.portalUidLogin?.waiting) return;
     return reloadWhenDialogsClose()
 })
 
