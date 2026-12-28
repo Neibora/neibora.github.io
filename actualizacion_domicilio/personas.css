@@ -197,7 +197,7 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .schedule-editor .notice:empty{display:none}
 .schedule-editor p{margin-top:8px}
 .schedule-editor small{margin-top:10px}
-.home-panel [data-schedule] p,.home-panel[data-grupo=accesos] p{margin-top:10px}
+.home-panel [data-schedule] p,.home-panel .method-feedback p{margin-top:10px}
 @media(max-width:560px){
  .schedule-grid{grid-template-columns:1fr}
  .schedule-editor section{padding:14px}
@@ -287,3 +287,7 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .home-panel .tag-doors .allowed{background:#def3ec;color:#07594f}
 .home-panel .tag-doors .denied{background:#fff0ec;color:#8d3324}
 .home-panel .tag-table button.tag-cancel{display:block;margin-top:8px}
+
+.device-record>div{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+.device-record>div small{display:block;margin-top:4px}
+.method-feedback:empty,.device-list:empty{display:none}
