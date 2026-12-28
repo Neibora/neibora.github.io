@@ -292,16 +292,23 @@
 			dialog.oncancel = event => { if (busy || refresh) event.preventDefault(); };
 			cancel.onclick = () => refresh ? location.reload() : dialog.close();
 			cancel.textContent = 'Cancelar';
-			const balance = () => cents(attr(charges[select.selectedIndex],'saldo'));
+			const credit = xmlDocument.querySelector('estado-resultados > reclasificacion > saldoFavor[id]');
+			const toCredit = () => !!credit && charges[select.selectedIndex] === credit;
+			const fromCredit = () => attr(line,'sinAplicar') === '1' || (credit && attr(line,'cargoId') === attr(credit,'id'));
+			const balance = () => toCredit() ? available : cents(attr(charges[select.selectedIndex],'saldo'));
 			function update() {
 				const amount = cents(input.value);
 				submit.disabled = !charges.length || !input.validity.valid || amount <= 0;
-				preview.textContent = !charges.length ? '' : submit.disabled ?
-					'Ingresa de $0.01 a ' + money(cents(input.max)) + ' con hasta dos decimales.' :
-					'Quedarán ' + money(available-amount) + ' en el concepto original y ' + money(balance()-amount) + ' por pagar en el destino.';
+				if (!charges.length) preview.textContent = '';
+				else if (submit.disabled) preview.textContent = 'Ingresa de $0.01 a ' + money(cents(input.max)) + ' con hasta dos decimales.';
+				else if (toCredit()) preview.textContent = 'Se reservarán ' + money(amount) + ' para aplicar después. Quedarán ' +
+					money(available-amount) + ' en la aplicación original. La cuota de origen puede volver a quedar pendiente. El saldo neto no cambia.';
+				else preview.textContent = 'Quedarán ' + money(available-amount) + (fromCredit() ? ' sin aplicar' : ' en el concepto original') +
+					' y ' + money(balance()-amount) + ' por pagar en el destino.';
 			}
 			input.oninput = update;
 			select.onchange = () => {
+				submit.textContent = toCredit() ? 'Dejar saldo sin aplicar' : fromCredit() ? 'Aplicar saldo a favor' : 'Confirmar reclasificación';
 				input.value = input.max = charges.length ? (Math.min(available,balance())/100).toFixed(2) : '';
 				update();
 			};
@@ -310,11 +317,12 @@
 				available = cents(attr(line,'monto'));
 				charges = [...xmlDocument.querySelectorAll('estado-resultados > reclasificacion > cargo')]
 					.filter(node => attr(node,'id') && attr(node,'id') !== attr(line,'cargoId') && cents(attr(node,'saldo')) > 0);
+				if (credit && attr(credit,'id') && !fromCredit()) charges.push(credit);
 				form.querySelector('.origin').textContent = [attr(lot,'calle')+' '+attr(lot,'numero'),attr(line,'referencia'),
 					attr(line,'concepto'), money(available)].filter(Boolean).join(' · ');
-				select.replaceChildren(...charges.map(node => new Option(
+				select.replaceChildren(...charges.map(node => new Option(node === credit ? 'Saldo a favor sin aplicar' :
 					[attr(node,'periodo'),attr(node,'concepto'),money(cents(attr(node,'saldo')))].filter(Boolean).join(' · '),attr(node,'id'))));
-				status.textContent = charges.length ? '' : 'No hay otros cargos con saldo pendiente.';
+				status.textContent = charges.length ? '' : fromCredit() ? 'No hay cargos pendientes. Tu saldo a favor sigue disponible.' : 'No hay otros cargos con saldo pendiente.';
 				select.disabled = input.disabled = !charges.length;
 				select.parentElement.hidden = input.parentElement.hidden = submit.hidden = !charges.length;
 				cancel.textContent = charges.length ? 'Cancelar' : 'Cerrar';
