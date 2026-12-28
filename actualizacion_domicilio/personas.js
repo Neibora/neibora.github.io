@@ -490,7 +490,7 @@
 					if(jpeg){
 						tools.append(button('Descartar foto',()=>{jpeg='';consent.checked=false;render();}));
 						const label=element('label');
-						label.append(consent,' Autorizo el uso de esta foto para acceso facial. Al guardar se enviará al lector cuando se verifique la identidad.');
+						label.append(consent,' Autorizo el uso de esta foto para acceso facial. La foto se guardará en Neibora. El envío al lector está deshabilitado.');
 						tools.append(label);
 					}else{
 						tools.append(element('small','Foto frontal · JPG o PNG hasta 5 MB'));
