@@ -478,10 +478,10 @@
 			const columns=[
 				['fechaInventario','Inventario','Sin fecha'],
 				['fechaAsignacion','Asignación','Sin fecha acreditada'],
-				['fechaPermisos','Permisos por canal','Sin datos confirmados']
+				['fechaPermisos','Captura de permisos','Sin datos confirmados']
 			];
 			const dates=tag=>columns.map(([key])=>{
-				const value=tag[key];
+				const value=key==='fechaPermisos'?(tag.fechaPermisos||tag.ultimoPermisoGuardado?.fechaCaptura||tag.fechaCapturaPermisos):tag[key];
 				if(key==='fechaPermisos' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(value||'') && Number.isFinite(Date.parse(value)))return localTime(value);
 				return syncDate(value);
 			});
@@ -505,7 +505,7 @@
 				const partial=[tag.estadoPermisos,tag.estadoSincronizado??data.estadoSincronizado].some(state=>/incomplet|parcial|desactualiz|caduc|vencid|expirad|obsolet|stale|partial/i.test(state||''));
 				const channels=Array.isArray(tag.permisosCanal)?tag.permisosCanal:[];
 				const valid=channels.every(c=>Number.isInteger(c?.canal) && c.canal>=1 && c.canal<=64) && new Set(channels.map(c=>c.canal)).size===channels.length;
-				const confirmed=!expired(tag) && !partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
+				const confirmed=(!tag.estadoPermisos || (tag.estadoPermisos==='sincronizado' && expiresAt(tag)!==null)) && !expired(tag) && !partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
 				const known=confirmed && typeof tag.habilitado==='boolean' && channels.every(c=>typeof c.habilitado==='boolean');
 				details.append(element('strong',tag.etiqueta));
 				if(channels.length && valid){
@@ -519,9 +519,25 @@
 						list.append(element('li','Canal '+channel.canal+' · '+text,state===null?'unknown':state?'allowed':'denied'));
 					}
 					details.append(list);
-					if(tag.horarioRestringido===true)details.append(element('small','Sujeto a horario. El estado corresponde al momento de la sincronización.'));
+					if(confirmed && tag.horarioRestringido===true)details.append(element('small','Sujeto a horario. El estado corresponde al momento de la sincronización.'));
 				}else{
 					details.append(element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
+				}
+				const last=tag.ultimoPermisoGuardado;
+				if(!confirmed && last?.origen==='ZKAccess' && Array.isArray(last.permisosCanal) && last.permisosCanal.length && Number.isFinite(Date.parse(last.fechaCaptura))){
+					const history=element('details','','saved-permissions');
+					const lines=last.permisosCanal.filter(c=>Number.isInteger(c?.canal)&&c.canal>=1&&c.canal<=64);
+					if(lines.length && new Set(lines.map(c=>c.canal)).size===lines.length){
+						history.open=true;
+						history.append(element('summary','Último registro de ZKAccess · '+localTime(last.fechaCaptura)));
+						for(const c of lines){
+							const assignment=c.asignado===true?'asignado':c.asignado===false?'sin asignar':'asignación desconocida';
+							const effective=c.habilitado===true?'habilitado':c.habilitado===false?'deshabilitado':'sin confirmar';
+							history.append(element('small','Canal '+c.canal+' · '+assignment+' · '+effective));
+						}
+						history.append(element('small',(last.horarioRestringido?'Sujeto a horario. ':'')+'Dato histórico, sin vigencia confirmada.'));
+						details.append(history);
+					}
 				}
 				if(!common)dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
 				if(tag.mensaje && !expired(tag) && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
