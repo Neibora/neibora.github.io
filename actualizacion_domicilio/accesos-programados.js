@@ -1,12 +1,26 @@
 // Estas reglas no son órdenes de apertura ni credenciales operativas.
-window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home}){
+window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed}){
  const target=root.querySelector('[data-grupo="accesos"]')
  if(!target)return
- const names={tag:'Tag vehicular',llavero:'Llavero',qr:'QR'}
+ const methods=()=>Array.isArray(current?.metodos)?current.metodos.filter(m=>
+  m?.clave&&m.etiqueta&&Array.isArray(m.campos)&&Array.isArray(m.destinos)&&Array.isArray(m.operaciones)&&Array.isArray(m.puntos)):[]
+ const supported=m=>{
+  const r=m.reglas
+  if(!r||!Array.isArray(r.dias)||!r.dias.length||!r.dias.every(d=>Number.isInteger(d)&&d>=1&&d<=7))return false
+  if(!['nombre','desde','hasta','horarios'].every(key=>m.campos.includes(key)))return false
+  if(!r.zonaHoraria||!Number.isInteger(r.maxFranjas)||r.maxFranjas<1||!r.nombreMax||!(r.horaMin<r.horaMax))return false
+  if(m.campos.includes('numero')&&!r.numeroMax)return false
+  return m.puntos.length===0 && m.campos.every(key=>['nombre','desde','hasta','horarios','activo','numero','tagId'].includes(key))
+ }
+ function options(person,item){
+  const destination=person?'persona':'domicilio'
+  return methods().filter(m=>supported(m)&&m.destinos.includes(destination)&&
+    (item?m.clave===item.tipo&&m.operaciones.includes('editar'):m.operaciones.includes('alta')))
+ }
  const days=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']
  const full=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo']
  const date=value=>value.split('-').reverse().join('/')
- const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date())
+ const today=timeZone=>new Intl.DateTimeFormat('sv-SE',{timeZone}).format(new Date())
  let viewer,current,read,modal
  const ownerOf=rule=>rule.personaId==null?'Sin persona · Domicilio':home()?.personas.find(p=>p.id===rule.personaId)?.nombre||'Persona vinculada'
  const describe=hours=>groupHours(hours).map(h=>h.dias.map(d=>days[d-1]).join(', ')+' · '+h.inicio+'–'+h.fin).join(' / ')
@@ -32,32 +46,38 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const tools=element('div','','tools')
   tools.append(element(person?'h5':'h2',person?'Credenciales':'Accesos programados'))
   if(!person)tools.append(button('Actualizar accesos',()=>load()))
-  if(current.puedeGuardar)tools.append(button('Nuevo acceso',e=>{e.stopPropagation();edit(person)},'primary'))
+  if(current.puedeGuardar&&options(person).length)tools.append(button('Nuevo acceso',e=>{e.stopPropagation();edit(person)},'primary'))
   host.replaceChildren(tools)
   if(message)host.append(element('p',message,'notice'))
   host.append(element('small','Solo se guardan las reglas. No se envían a los equipos.'))
-  const items=current.accesos.filter(item=>!person||item.personaId===person.id)
+  const configured=methods().filter(m=>supported(m)&&m.destinos.includes(person?'persona':'domicilio'))
+  const items=current.accesos.filter(item=>(!person||item.personaId===person.id)&&configured.some(m=>m.clave===item.tipo))
+  if(!configured.length){host.replaceChildren(element('p','Sin métodos programables disponibles.'));return}
   if(!items.length)host.append(element('p','Sin accesos programados.'))
   for(const item of items){
+   const config=configured.find(m=>m.clave===item.tipo)
    const row=element('article'),info=element('div')
-   info.append(element('strong',item.nombre+' · '+names[item.tipo]))
-   const tag=item.tipo==='tag'&&home().tags.find(t=>t.id===item.tagId)
+   info.append(element('strong',item.nombre+' · '+config.etiqueta))
+   const tag=config.campos.includes('tagId')&&home().tags.find(t=>t.id===item.tagId)
    if(tag)info.append(element('small',home().permisos.administrador&&tag.numero?String(tag.numero):tag.etiqueta))
-   if(item.tipo==='llavero'&&item.numero)info.append(element('small',item.numero))
+   if(config.campos.includes('numero')&&item.numero)info.append(element('small',item.numero))
    if(!person)info.append(element('small',ownerOf(item)))
    info.append(element('small',date(item.desde)+' – '+date(item.hasta)),element('small',describe(item.horarios)))
-   row.append(info,element('small',!item.activo?'Pausado':item.hasta<today()?'Vencido':'Programado'))
-   if(current.puedeGuardar&&item.puedeEditar!==false)row.append(button('Editar regla',e=>{e.stopPropagation();edit(person,item)}))
+   row.append(info,element('small',!item.activo?'Pausado':item.hasta<today(config.reglas.zonaHoraria)?'Vencido':'Programado'))
+   if(current.puedeGuardar&&item.puedeEditar!==false&&options(person,item).length)row.append(button('Editar regla',e=>{e.stopPropagation();edit(person,item)}))
    host.append(row)
   }
  }
  function render(message){
   if(!current)return
   list(target,null,message)
-  if(viewer?.host.isConnected)list(viewer.host,viewer.person,message)
+  if(viewer?.host.isConnected){list(viewer.host,viewer.person,message);viewer.extra(methods())}
  }
  async function load(message=''){
   if(!active()||!home()||read)return
+  current=null
+  changed()
+  viewer?.extra([])
   const task=read=new AbortController()
   const hosts=[target]
   if(viewer?.host.isConnected)hosts.push(viewer.host)
@@ -70,22 +90,29 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(data.ok!==true||neiboraUid(data)!==uuid||!Array.isArray(data.accesos))throw Error()
    current=data
    render(message)
+   changed()
   }catch(error){
    if(task.signal.aborted||!active())return
    current=null
+   changed()
+   viewer?.extra([])
    for(const host of new Set([...hosts,viewer?.host])){
     if(!host?.isConnected)continue
     host.replaceChildren(element('p',['401','403'].includes(error.message)?'Tu cuenta no tiene permiso para consultar las reglas de acceso.':'No se pudieron consultar los accesos.'),button('Volver a consultar accesos',()=>load()))
    }
   }finally{if(task===read)read=null}
  }
- function attach(host,person){
-  viewer={host,person}
+ function attach(host,person,extra){
+  viewer={host,person,extra}
+  extra(methods())
   if(current)list(host,person)
   else load()
  }
  function edit(person,item){
   if(!active()||!home()||!current?.puedeGuardar)return
+  const choices=options(person,item)
+  if(!choices.length)return
+  let method,rules
   const dialog=modal=element('dialog','','home-panel schedule-editor')
   const header=element('header'),content=element('section'),form=element('form'),preview=element('div')
   const close=button('Cerrar',()=>dialog.close())
@@ -98,16 +125,11 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const top=element('div','','schedule-grid')
   form.append(top)
   const credential=field(top,'Credencial','tipo','select')
-  for(const [key,label] of Object.entries(names))credential.add(new Option(label,key))
-  credential.value=item?.tipo||'qr'
+  for(const config of choices)credential.add(new Option(config.etiqueta,config.clave))
   credential.disabled=!!item
   const assignee=field(top,'Asignar a','personaId','select')
-  assignee.add(new Option('Domicilio · Sin persona',''))
-  for(const p of home().personas)assignee.add(new Option(p.nombre,p.id))
-  assignee.value=item?.personaId??person?.id??''
   assignee.disabled=!!person
   const name=field(top,'Nombre del acceso','nombre','text',item?.nombre||'')
-  name.maxLength=64
   name.required=true
   name.placeholder='Ej. Invitados de la fiesta'
   const tag=field(top,'Tag del domicilio','tagId','select')
@@ -116,31 +138,19 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    tag.add(new Option(home().permisos.administrador&&t.numero?String(t.numero):t.etiqueta,t.id))
   }
   tag.value=item?.tagId||''
-  const number=field(top,'Número de llavero','numero','text',item?.numero||item?.etiqueta||'')
+  const number=field(top,'Número de credencial','numero','text',item?.numero||item?.etiqueta||'')
   number.inputMode='numeric'
-  number.pattern='[0-9]{1,20}'
-  number.maxLength=20
-  const explain=element('small','El QR se reserva para su emisión posterior.')
-  top.append(explain)
-  credential.onchange=()=>{
-   for(const [input,key] of [[tag,'tag'],[number,'llavero']]){
-    input.parentElement.hidden=credential.value!==key
-    input.required=credential.value===key
-    input.disabled=credential.value!==key||!!item
-   }
-   explain.hidden=credential.value!=='qr'
-  }
-  credential.onchange()
-  const start=field(top,'Válido desde','desde','date',item?.desde||today())
-  const end=field(top,'Válido hasta','hasta','date',item?.hasta||today())
+  const start=field(top,'Válido desde','desde','date',item?.desde||'')
+  const end=field(top,'Válido hasta','hasta','date',item?.hasta||'')
   start.required=end.required=true
-  start.onchange=()=>{if(end.value<start.value)end.value=start.value;end.min=start.value}
   const schedules=element('div','','schedule-hours')
   function interval(h){
+   if(schedules.childElementCount>=rules.maxFranjas)return fail('Se alcanzó el máximo de franjas.')
    const box=element('fieldset')
    const line=element('div','','schedule-days')
    box.append(element('legend','Días y horario'),line)
-   const checks=days.map((day,index)=>{
+   const checks=rules.dias.map(d=>{
+    const index=d-1,day=days[index]
     const label=element('label')
     const input=element('input')
     input.type='checkbox'
@@ -154,24 +164,72 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    const from=field(times,'Desde','inicio','time',h.inicio)
    const until=field(times,'Hasta','fin','time',h.fin==='24:00'?'00:00':h.fin)
    from.required=until.required=true
+   from.min=rules.horaMin
+   from.max=rules.horaMax==='24:00'?'23:59':rules.horaMax
+   if(rules.horaMax!=='24:00')until.max=rules.horaMax
    times.append(button('Quitar',()=>{if(schedules.childElementCount>1)box.remove();else fail('Deja al menos un horario.')}))
-   box.read=()=>checks.flatMap((c,i)=>c.checked?[{dia:i+1,inicio:from.value,fin:until.value==='00:00'?'24:00':until.value}]:[])
+   box.read=()=>checks.flatMap((c,i)=>c.checked?[{dia:rules.dias[i],inicio:from.value,fin:until.value==='00:00'?'24:00':until.value}]:[])
    box.append(times)
    schedules.append(box)
   }
-  const initial=item?groupHours(item.horarios):[{dias:[],inicio:'09:00',fin:'18:00'}]
-  initial.forEach(interval)
   const enabled=element('label','','schedule-active')
   const check=element('input')
   check.type='checkbox'
   check.checked=item?.activo??true
   enabled.append(check,' Regla habilitada')
+  const add=button('Agregar horario',()=>interval(emptyHours()))
+  const limits=element('small')
+  const emptyHours=()=>({dias:[],inicio:rules.horaMin,fin:rules.horaMax})
+  credential.onchange=()=>{
+   const next=choices.find(c=>c.clave===credential.value)
+   if(!next)return
+   const first=!method
+   method=next
+   rules=method.reglas
+   const assigned=first?(item?.personaId??person?.id??''):assignee.value
+   assignee.replaceChildren()
+   if(!person&&method.destinos.includes('domicilio'))assignee.add(new Option('Domicilio · Sin persona',''))
+   if(method.destinos.includes('persona'))for(const p of home().personas)assignee.add(new Option(p.nombre,p.id))
+   assignee.value=assigned
+   name.maxLength=rules.nombreMax
+   for(const [input,key] of [[number,'numero'],[tag,'tagId']]){
+    const allowed=method.campos.includes(key)
+    input.parentElement.hidden=!allowed
+    input.required=allowed
+    input.disabled=!allowed||!!item
+   }
+   if(method.campos.includes('numero')){
+    number.pattern='[0-9]{1,'+rules.numeroMax+'}'
+    number.maxLength=rules.numeroMax
+   }
+   enabled.hidden=!method.campos.includes('activo')||!method.operaciones.includes('desactivar')
+   if(first&&!item)start.value=end.value=today(rules.zonaHoraria)
+   start.onchange=()=>{
+    if(end.value<start.value)end.value=start.value
+    end.min=start.value
+    end.removeAttribute('max')
+    if(start.value&&rules.maxDias){
+     const last=new Date(start.value+'T00:00Z')
+     last.setUTCDate(last.getUTCDate()+rules.maxDias-1)
+     end.max=last.toISOString().slice(0,10)
+    }
+   }
+   start.onchange()
+   schedules.replaceChildren()
+   const initial=item?groupHours(item.horarios):[emptyHours()]
+   initial.forEach(interval)
+   add.hidden=rules.maxFranjas<=1
+   const parts=[rules.zonaHoraria.replaceAll('_',' '),rules.horaMin+'–'+rules.horaMax,'Hasta '+rules.maxFranjas+' franjas semanales']
+   if(rules.maxDias)parts.push('Vigencia máxima de '+rules.maxDias+' días')
+   if(rules.horaMax==='24:00')parts.push('00:00 como fin indica medianoche')
+   limits.textContent=parts.join(' · ')
+  }
+  credential.onchange()
   const footer=element('footer')
   const review=element('button','Revisar regla','primary')
   review.type='submit'
   footer.append(review)
-  form.append(schedules,button('Agregar horario',()=>interval({dias:[],inicio:'09:00',fin:'18:00'})),
-    enabled,element('small','Hora del centro de México. Para cruzar la medianoche, usa 00:00 como fin del primer día y agrega la franja del día siguiente.'),footer)
+  form.append(schedules,add,enabled,limits,footer)
   let busy=false
   dialog.oncancel=e=>{if(busy)e.preventDefault()}
   dialog.onclose=()=>{dialog.remove();if(modal===dialog)modal=null}
@@ -179,11 +237,14 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    e.preventDefault()
    if(!active()||busy)return
    if(!name.value.trim())return fail('Escribe un nombre para este acceso.')
+   if(name.value.trim().length>rules.nombreMax)return fail('Revisa la longitud del nombre.')
    if(start.value>end.value)return fail('Revisa las fechas de vigencia.')
    if(assignee.selectedIndex<0)return fail('Selecciona una persona vigente o el domicilio.')
    const groups=[...schedules.children].map(box=>box.read())
    if(groups.some(hours=>!hours.length))return fail('Elige al menos un día en cada horario.')
    const hours=groups.flat().sort((a,b)=>a.dia-b.dia||a.inicio.localeCompare(b.inicio))
+   if(hours.length>rules.maxFranjas)return fail('Se superó el máximo de franjas semanales.')
+   if(hours.some(h=>!rules.dias.includes(h.dia)||h.inicio<rules.horaMin||h.fin>rules.horaMax))return fail('El horario está fuera de los límites del coto.')
    for(const [i,h] of hours.entries()){
     if(h.fin<=h.inicio)return fail('El fin de cada horario debe ser posterior al inicio.')
     if(i&&hours[i-1].dia===h.dia&&hours[i-1].fin>h.inicio)return fail('Hay horarios que se superponen el '+full[h.dia-1].toLowerCase()+'.')
@@ -194,9 +255,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(hours.some(h=>!applicable.has(h.dia)))return fail('Hay días seleccionados fuera de la vigencia. Ajusta las fechas o los días.')
    const type=credential.value
    const payload={accion:'guardarAccesoProgramado',tipo:type,nombre:name.value.trim(),personaId:assignee.value||null,
-    tagId:type==='tag'?tag.value:null,numero:type==='llavero'&&!item?number.value:null,
+    tagId:method.campos.includes('tagId')?tag.value:null,numero:method.campos.includes('numero')&&!item?number.value:null,
     desde:start.value,hasta:end.value,horarios:hours,activo:check.checked,confirmar:true,solicitudId:crypto.randomUUID()}
-   if(type==='tag'&&!tag.value)return fail('Selecciona una tag de esta vivienda.')
+   if(method.campos.includes('tagId')&&!tag.value)return fail('Selecciona una tag de esta vivienda.')
    if(item)Object.assign(payload,{id:item.id,version:item.version})
    const actions=element('footer')
    const back=button('Corregir',()=>{form.hidden=false;preview.hidden=true;notice.textContent=''})
@@ -228,8 +289,8 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    notice.textContent=''
    form.hidden=true
    preview.hidden=false
-   const reference=type==='tag'?tag.selectedOptions[0].textContent:type==='llavero'?number.value:''
-   preview.replaceChildren(element('h3',payload.nombre),element('p',ownerOf(payload)),element('p',names[type]+' '+reference),
+   const reference=method.campos.includes('tagId')?tag.selectedOptions[0].textContent:method.campos.includes('numero')?number.value:''
+   preview.replaceChildren(element('h3',payload.nombre),element('p',ownerOf(payload)),element('p',method.etiqueta+' '+reference),
     element('p',date(payload.desde)+' – '+date(payload.hasta)),element('p',describe(hours)),
     element('small',(payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
    dialog.scrollTop=0
@@ -241,5 +302,5 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   dialog.showModal()
  }
  root.querySelector('[data-tab="accesos"]').addEventListener('click',()=>load(),{signal})
- return {reset,attach,load}
+ return {reset,attach,load,methods}
 }

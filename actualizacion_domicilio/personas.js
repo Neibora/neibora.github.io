@@ -61,7 +61,7 @@
 		const controller = new AbortController();
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
-		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,
+		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateTagActions,
 			fetchHome:(params,signal,payload)=>{
 				if(!active()||!session.id_token)throw Error('401');
 				const headers={Username:identity,Authentication:session.id_token};
@@ -197,7 +197,7 @@
 				data=result;
 				list(info);
 				if(refreshFiscal || info==='Datos guardados.')fiscal?.load();
-				if(document.documentElement.dataset.domicilioTab==='accesos')schedules?.load();
+				schedules?.load();
 			} catch (error) {
 				if (!active()) return;
 				if(keep && data && !error.message.startsWith('Tu cuenta')){
@@ -311,7 +311,7 @@
 			form.append(layout);
 			const sections=[];
 			function select(index){
-				if(index===2&&person)schedules?.attach(rules,person);
+				if(index===2&&person)schedules?.attach(rules,person,showPhoto);
 				save.hidden=readOnly||index>1;
 				sections.forEach(({tab,pane},i)=>{
 					pane.hidden=i!==index;
@@ -345,23 +345,27 @@
 			const details=element('div','','fiscal-detail');
 			tax.append(details);
 			const rules=element('div','','person-rules');
-			access.append(rules,element('h5','Acceso facial'));
-			if(person){
-				fiscal?.attach(details,person.id);
-				access.append(element('p',person.mensajeFoto||(person.fotoRegistrada?'Foto registrada en Hikvision.':'Sin foto registrada en Hikvision.')));
+			const photoArea=element('div');
+			access.append(rules,photoArea);
+			let dirty=false;
+			form.addEventListener('input',()=>dirty=true);
+			function showPhoto(methods){
+				photoArea.replaceChildren();
+				const method=methods.find(m=>m.campos.includes('foto')&&m.destinos.includes('persona'));
+				if(!method||!method.operaciones.length||!method.reglas)return;
 				const rights=data.permisos;
-				let dirty=false;
-				form.addEventListener('input',()=>dirty=true);
-				const action=(label,next)=>access.append(button(label,()=>{
-					if(dirty)return message('Guarda los datos de la persona antes de continuar con el acceso facial.',true);
+				const action=(label,next)=>photoArea.append(button(label,()=>{
+					if(dirty)return message('Guarda los datos de la persona antes de continuar.',true);
 					next();
 				},'primary'));
-				if(rights.fotos&&person.puedeFoto)action('Subir foto',()=>upload(person));
-				else if(rights.vincularFoto&&person.vinculoId)action('Confirmar vínculo',()=>linkPhoto(person,true));
-				else if(rights.vincularFoto&&person.puedePrepararFoto)action('Vincular Hikvision',()=>linkPhoto(person,false));
-			}else{
-				rules.append(element('p','Guarda a la persona antes de asignarle una tag, un llavero o un QR.'));
-				access.append(element('p','Primero guarda a la persona para consultar las opciones de acceso facial.'));
+				photoArea.append(element('h5',method.etiqueta),element('p',person.fotoRegistrada?'Foto registrada.':person.puedeFoto?'Sin foto registrada.':'Sin registro facial verificado.'));
+				if(rights.fotos&&person.puedeFoto&&method.reglas.consentimiento===true&&method.operaciones.includes('foto'))action('Subir foto',()=>upload(person));
+				else if(rights.vincularFoto&&person.vinculoId&&method.operaciones.includes('vincularFoto'))action('Confirmar vínculo',()=>linkPhoto(person,true));
+				else if(rights.vincularFoto&&person.puedePrepararFoto&&method.operaciones.includes('prepararFoto'))action('Vincular registro',()=>linkPhoto(person,false));
+			}
+			if(person)fiscal?.attach(details,person.id);
+			else{
+				rules.append(element('p','Guarda a la persona antes de consultar los métodos disponibles.'));
 				details.append(element('p','Primero guarda a la persona para registrar su RFC. Puedes importar la CSF o la CIF.'));
 			}
 			form.append(footer);
@@ -385,7 +389,7 @@
 			};
 		}
 		function upload(person) {
-			const {form,footer,save}=editor('Foto de '+person.nombre,'Enviar a Hikvision');
+			const {form,footer,save}=editor('Foto de '+person.nombre,'Enviar fotografía');
 			form.append(element('p','Elige una foto frontal y nítida de esta persona. Se enviará al lector de la vivienda.'));
 			const file=field(form,'Fotografía JPG o PNG de hasta 5 MB','foto','file');
 			file.accept='image/jpeg,image/png';
@@ -421,12 +425,12 @@
 			};
 			form.onsubmit=event=>{
 				event.preventDefault();
-				if (jpeg && consent.checked) submit({accion:'foto',id:person.id,version:person.version,consentimiento:true,foto:jpeg},'Foto confirmada por Hikvision.');
+				if (jpeg && consent.checked) submit({accion:'foto',id:person.id,version:person.version,consentimiento:true,foto:jpeg},'Foto confirmada por el lector.');
 			};
 		}
 		function linkPhoto(person,confirm) {
 			const {form,footer,save}=editor((confirm?'Confirmar vínculo de ':'Verificar tarjeta de ')+person.nombre,
-				confirm?'Vincular con Hikvision':'Comprobar tarjeta');
+				confirm?'Vincular registro':'Comprobar tarjeta');
 			form.autocomplete='off';
 			let card;
 			if (confirm) {
@@ -470,7 +474,23 @@
 			const digits=String(tag.etiqueta||'').replace(/\D/g,'');
 			return digits.length>=4?'Tag ••••'+digits.slice(-4):'Tag';
 		}
+		function tagAllowed(){
+			return data?.permisos.administrador===true && data.permisos.asignarTag===true &&
+				schedules?.methods().some(m=>m.clave==='tag'&&m.campos.includes('tagId')&&m.destinos.includes('domicilio'));
+		}
+		function updateTagActions(){
+			const tools=tags.querySelector('.tools');
+			if(!tools)return;
+			const allowed=tagAllowed();
+			tools.querySelector('.assign-tag')?.remove();
+			if(allowed)tools.append(button('Asignar nueva tag',assignTag,'primary assign-tag'));
+			for(const control of tags.querySelectorAll('.tag-switch')){
+				control.hidden=!schedules?.methods().some(m=>m.clave==='tag'&&m.campos.includes('tagId'));
+				control.disabled=!allowed||control.dataset.locked==='true';
+			}
+		}
 		function assignTag(){
+			if(!tagAllowed())return;
 			const {form,footer}=editor('Asignar nueva tag','Revisar asignación');
 			const number=field(form,'Número de tag','numero','text');
 			number.required=true;
@@ -484,6 +504,7 @@
 			form.onsubmit=event=>{
 				event.preventDefault();
 				const numero=number.value.trim();
+				if(!tagAllowed())return;
 				if(data.tags.some(t=>String(t.numero)===numero))return message('Esta tag ya está vinculada al domicilio.',true);
 				const confirm=editor('Confirmar asignación','Asignar tag');
 				confirm.form.prepend(element('p','Tag '+numero+' · '+trigger.dataset.direccion));
@@ -502,7 +523,7 @@
 				element('p','Se actualizará el estado en la base de datos y se notificará a Neibora. El estado físico se consulta por separado.'));
 			form.onsubmit=event=>{
 				event.preventDefault();
-				if(!data?.tags.includes(tag)||!tag.puedeCambiar||tag.pendiente||!data.permisos.administrador)return message('Actualiza la ficha antes de continuar.',true);
+				if(!data?.tags.includes(tag)||!tag.puedeCambiar||tag.pendiente||!tagAllowed())return message('Actualiza la ficha antes de continuar.',true);
 				submit({accion:'tag',id:tag.id,version:tag.version,habilitado:enable},'Estado de la tag actualizado.');
 			};
 		}
@@ -523,7 +544,6 @@
 				if (group===vehicles && rights.vehiculos===true && Array.isArray(data.vehiculos)) tools.append(button('Agregar vehículo',()=>editVehicle(),'primary'));
 				else if (group!==tags && group!==vehicles && rights.alta===true) tools.append(button('Agregar persona',()=>edit(roleNames.ocupante?'ocupante':'residente'),'primary'));
 				else tools.append(button('Actualizar',()=>load('',group===tags)));
-				if(group===tags && rights.administrador===true && rights.asignarTag===true)tools.append(button('Asignar nueva tag',assignTag,'primary'));
 				group.append(tools);
 			}
 			const counts=Object.entries(roleNames).map(([id,name])=>{
@@ -538,8 +558,6 @@
 				if(person.esPropietario===true)details.append(element('small','Propietario · Solo consulta','owner'));
 				if(person.relacion && !/^propietario$/i.test(person.relacion) && !initial.some(id=>[roleNames[id],id].some(name=>name.toLowerCase()===person.relacion.toLowerCase())))details.append(element('small',person.relacion));
 				details.append(element('small',[person.telefono,person.correo].filter(Boolean).join(' · ')));
-				if (person.fotoRegistrada===true) details.append(element('small','Foto registrada en Hikvision'));
-				if (person.mensajeFoto) details.append(element('small',person.mensajeFoto));
 				row.append(details);
 				const enabled=rights.clasificar===true && person.puedeClasificar!==false;
 				const {group,selected}=roleFields(row,initial,enabled);
@@ -567,10 +585,7 @@
 					actions.append(save);
 				}
 				if (rights.editar===true && person.puedeEditar!==false) actions.append(button('Editar',()=>edit(person.tipo,person)));
-				else if(rights.editar||rights.clasificar)actions.append(button('Ver ficha',()=>edit(person.tipo,person,true)));
-				if (rights.fotos===true && person.puedeFoto===true) actions.append(button('Subir foto',()=>upload(person)));
-				else if (rights.vincularFoto===true && person.vinculoId) actions.append(button('Confirmar vínculo',()=>linkPhoto(person,true)));
-				else if (rights.vincularFoto===true && person.puedePrepararFoto===true) actions.append(button('Vincular Hikvision',()=>linkPhoto(person,false)));
+				else if(rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto)actions.append(button('Ver ficha',()=>edit(person.tipo,person,true)));
 				trigger.append(row);
 			}
 			if (!data.vehiculos?.length) vehicles.append(element('p',Array.isArray(data.vehiculos)?'No hay vehículos registrados.':'Registro de vehículos no disponible.'));
@@ -587,6 +602,7 @@
 		controller.signal.addEventListener('abort',()=>clearTimeout(expiryTimer),{once:true});
 		function renderTags(){
 			clearTimeout(expiryTimer);
+			updateTagActions();
 			const snapshot=data;
 			const next=Math.min(...data.tags.filter(t=>!expired(t)).map(expiresAt).filter(Number.isFinite));
 			if(Number.isFinite(next))expiryTimer=setTimeout(()=>{
@@ -652,7 +668,9 @@
 					control.setAttribute('role','switch');
 					control.setAttribute('aria-checked',String(state));
 					control.setAttribute('aria-label','Estado de tag '+number);
-					control.disabled=pending||rights.administrador!==true||tag.puedeCambiar!==true||tag.version==null;
+					control.dataset.locked=String(pending||tag.puedeCambiar!==true||tag.version==null);
+					control.hidden=!schedules?.methods().some(m=>m.clave==='tag'&&m.campos.includes('tagId'));
+					control.disabled=!tagAllowed()||control.dataset.locked==='true';
 					status.append(control,element('small',state?'Habilitada':'Deshabilitada'));
 				}else status.append(element('small','Sin confirmar'));
 				if(pending)status.append(element('small','Pendiente','pending'));
@@ -685,7 +703,7 @@
 					const lines=last.permisosCanal.filter(c=>Number.isInteger(c?.canal)&&c.canal>=1&&c.canal<=64);
 					if(lines.length && new Set(lines.map(c=>c.canal)).size===lines.length){
 						history.open=true;
-						history.append(element('summary','Último registro de ZKAccess · '+localTime(last.fechaCaptura)));
+						history.append(element('summary','Último registro de permisos · '+localTime(last.fechaCaptura)));
 						for(const c of lines){
 							const assignment=c.asignado===true?'asignado':c.asignado===false?'sin asignar':'asignación desconocida';
 							const effective=c.habilitado===true?'habilitado':c.habilitado===false?'deshabilitado':'sin confirmar';
