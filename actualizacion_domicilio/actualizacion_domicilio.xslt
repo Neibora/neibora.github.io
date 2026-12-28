@@ -16,6 +16,10 @@
 			<style>
 				<![CDATA[
 				.panel{display:none}.panel[data-panel="domicilio"]{display:block}
+				.address-fields{border:0;padding:0;margin:0;min-width:0}
+				.address-fields:disabled :is(input,select){opacity:1;color:var(--ink);-webkit-text-fill-color:currentColor;background:#f4f8f7;cursor:default}
+				.address-fields:not(:disabled) + .address-readonly{display:none}
+				.address-readonly{display:block;margin-top:12px;color:var(--muted)}
 				html[data-domicilio-tab] .panel{display:none}
 				html[data-domicilio-tab="domicilio"] [data-panel="domicilio"],html[data-domicilio-tab="contactos"] [data-panel="contactos"],html[data-domicilio-tab="residentes"] [data-panel="residentes"],html[data-domicilio-tab="mascotas"] [data-panel="mascotas"],html[data-domicilio-tab="vehiculos"] [data-panel="vehiculos"],html[data-domicilio-tab="tags"] [data-panel="tags"],html[data-domicilio-tab="eventos"] [data-panel="eventos"],html[data-domicilio-tab="accesos"] [data-panel="accesos"],html[data-domicilio-tab="fiscal"] [data-panel="fiscal"],html[data-domicilio-tab="personas"] [data-panel="personas"],html[data-domicilio-tab="preferencias"] [data-panel="preferencias"]{display:block}
 				.tab[data-tab="domicilio"]{background:var(--primary);color:#fff;box-shadow:0 7px 18px rgba(7,95,85,.2)}
@@ -107,9 +111,10 @@
 									<xsl:with-param name="title">Información del domicilio</xsl:with-param>
 									<xsl:with-param name="help">Verifica la ubicación y características de la vivienda.</xsl:with-param>
 								</xsl:call-template>
-								<div class="fields">
+								<fieldset class="fields address-fields" disabled="disabled" aria-label="Información del domicilio">
 									<xsl:apply-templates select="Configuracion/Campos[@grupo='domicilio']/Campo" mode="input"/>
-								</div>
+								</fieldset>
+								<small class="address-readonly">Solo el administrador del coto puede modificar estos datos.</small>
 							</section>
 							<xsl:choose>
 								<xsl:when test="Domicilio/@gestion='1'">
