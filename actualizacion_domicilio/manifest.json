@@ -20,6 +20,7 @@
     "^#(?!domicilios$|shell$|menu$|sitemap$|login$|settings$|ws$|modelo-domicilio$|vista-domicilios$)([a-zA-Z0-9-]+)$": "shell.xml"
   },
   "server": {
+    "domicilio": "https://server.neibora.com/domicilio/request.asp",
     "request": "https://server.neibora.com/request.asp",
     "login": "POST https://server.neibora.com/login.asp"
   },
