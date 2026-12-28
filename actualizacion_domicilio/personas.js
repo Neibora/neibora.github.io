@@ -65,7 +65,8 @@
 			const fields=root.querySelector('.address-fields');
 			if(fields)fields.disabled=!(active() && permissions?.administrador===true);
 		}
-		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,
+		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,canPhoto,
+			openPhoto:person=>edit(person?.tipo||'ocupante',person,!!person&&(data.permisos.editar!==true||person.puedeEditar===false)),
 			fetchHome:(params,signal,payload)=>{
 				if(!active()||!session.id_token)throw Error('401');
 				const headers={Username:identity,Authentication:session.id_token};
