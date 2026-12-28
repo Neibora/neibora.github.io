@@ -170,7 +170,7 @@
 				const result=String(e.resultado||'').trim().toLowerCase();
 				const allowed=['aceptado','permitido','autorizado','concedido'].includes(result);
 				const denied=['denegado','rechazado','no autorizado'].includes(result);
-				const state=element('span',allowed?'Permitido':denied?'Denegado':'Sin confirmar',allowed?'allowed':denied?'denied':'');
+				const state=element('span',allowed?'Permitido':denied?'Denegado':result==='registrado'?'Registrado':'Sin confirmar',allowed?'allowed':denied?'denied':'');
 				row.insertCell().append(state);
 				row.insertCell().textContent=typeof e.lugar==='string'&&e.lugar.trim()?e.lugar.trim():'Lugar sin identificar';
 				row.insertCell().textContent=accessDate.format(when);
