@@ -18,7 +18,7 @@
  function paint(target=document){
   const state=current?.state()||'hidden'
   for(const button of target?.querySelectorAll?.('[data-home-save]')||[]){
-   button.hidden=state==='hidden'
+   button.hidden=state!=='dirty'
    button.disabled=state!=='dirty'
    button.dataset.state=state
    button.setAttribute('aria-busy',String(state==='saving'))
