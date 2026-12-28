@@ -217,12 +217,10 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .home-panel .photo-editor.expanded:not([hidden]){flex-direction:column;align-items:stretch}
 .home-panel .photo-editor.expanded :is(.face-frame,.face-preview){align-self:center;width:min(100%,340px);height:280px;border-radius:10px}
 .home-panel .photo-editor.expanded :is(.face-frame img,.face-preview){max-height:280px;object-fit:contain}
-.home-panel .sync-hours:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;border-radius:10px;padding:12px 14px;margin:10px 0;font-size:14px;background:#fff6e3;color:#684411}
-.home-panel .sync-hours[data-status=sincronizado]{background:#e4f5ee;color:#07594f}
-.home-panel .sync-hours[data-status=error]{background:#fff0eb;color:#8b3019}
-.home-panel .sync-hours[data-status=no_aplica]{background:#f1f5f5;color:#405660}
-.home-panel .sync-hours small{flex-basis:100%;color:inherit;overflow-wrap:anywhere}
-.home-panel .sync-hours button{padding:6px 10px;font-size:13px}
+.home-panel .person-warnings{position:relative;flex:none}
+.home-panel .person-warnings summary{list-style:none;cursor:pointer;font:700 23px/36px system-ui;color:#925500;text-align:center;width:36px;border-radius:50%}
+.home-panel .person-warnings summary:hover,.home-panel .person-warnings[open] summary{background:#fff1cd}
+.home-panel .person-warnings ul{position:absolute;z-index:6;right:-40px;width:min(280px,65vw);max-height:40vh;overflow:auto;box-sizing:border-box;margin:4px 0;padding:12px 14px 12px 30px;background:#fff8e7;color:#684411;box-shadow:0 4px 18px #16343524;border-radius:10px;font-size:14px;overflow-wrap:anywhere}
 .home-panel .inherited-hours,.home-panel .schedule-summary{background:#edf7f4;border-radius:12px;padding:14px;overflow-wrap:anywhere}
 .home-panel .inherited-hours{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:center;margin:0 0 16px}
 .home-panel .inherited-hours button{grid-column:2;grid-row:1/3}
