@@ -271,3 +271,12 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .home-panel.departure .confirm-departure{width:100%;background:#952f24;border-color:#952f24}
 .home-panel.departure .confirm-departure:disabled{cursor:not-allowed}
 .home-panel .person-pane button.review-departure{margin-top:12px}
+
+#shell .btn.home-save[hidden]{display:none!important}
+#shell .btn.home-save:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 12px;border-radius:9px;font-size:14px;font-weight:600;color:white;background:#005a4f}
+#shell .btn.home-save:disabled{background:#edf3f2;color:#607975;opacity:1}
+#shell .btn.home-save:enabled:hover{background:#06473f}
+@media(max-width:950px){#shell .btn.home-save span{display:none}}
+.address-feedback{display:block;font-size:14px;margin-top:12px;color:#07594f}
+.address-feedback:empty{display:none}
+.address-feedback.error{color:#96241b}
