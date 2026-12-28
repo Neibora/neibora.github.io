@@ -22,20 +22,39 @@
 		form.append(wrap);
 		return input;
 	}
-	async function photo(file) {
-		if (!['image/jpeg','image/png'].includes(file.type) || file.size > 5*1024*1024) throw Error('Elige un JPG o PNG de hasta 5 MB.');
-		const image = await createImageBitmap(file, {imageOrientation:'from-image'});
-		try {
-			const scale = Math.min(1, 960/Math.max(image.width,image.height));
-			const canvas = document.createElement('canvas');
-			canvas.width = Math.round(image.width*scale);
-			canvas.height = Math.round(image.height*scale);
-			const ctx = canvas.getContext('2d');
-			ctx.fillStyle = 'white';
-			ctx.fillRect(0,0,canvas.width,canvas.height);
-			ctx.drawImage(image,0,0,canvas.width,canvas.height);
-			return canvas.toDataURL('image/jpeg',0.9);
-		} finally { image.close(); }
+	// Leer las dimensiones antes de decodificar y conservar los bytes originales.
+	function photoDimensions(bytes,mime){
+		const view=new DataView(bytes);
+		if(mime==='image/png'&&view.getUint32(0)===0x89504e47&&view.getUint32(4)===0x0d0a1a0a&&view.getUint32(12)===0x49484452)
+			return [view.getUint32(16),view.getUint32(20)];
+		if(mime==='image/jpeg'&&view.getUint16(0)===0xffd8){
+			let i=2;
+			while(i+8<view.byteLength&&view.getUint8(i)===255){
+				while(i<view.byteLength&&view.getUint8(i)===255)i++;
+				const marker=view.getUint8(i++);
+				if(marker===0xda||marker===0xd9)break;
+				const length=view.getUint16(i);
+				if(length<2||i+length>view.byteLength)break;
+				if(marker>=0xc0&&marker<=0xcf&&![0xc4,0xc8,0xcc].includes(marker)&&length>=8)
+					return [view.getUint16(i+5),view.getUint16(i+3)];
+				i+=length;
+			}
+		}
+		throw Error('No se pudo leer la foto. Verifica el formato JPG o PNG.');
+	}
+	async function photo(file){
+		if(!['image/jpeg','image/png'].includes(file.type)||!file.size||file.size>1500000)throw Error('Elige un JPG o PNG de hasta 1.5 MB.');
+		const [width,height]=photoDimensions(await file.arrayBuffer(),file.type);
+		if(Math.min(width,height)<80||width*height>16000000)
+			throw Error('La foto requiere al menos 80 píxeles por lado y un máximo de 16 megapíxeles.');
+		const bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
+		bitmap.close();
+		return new Promise((resolve,reject)=>{
+			const reader=new FileReader();
+			reader.onload=()=>resolve(reader.result);
+			reader.onerror=reader.onabort=()=>reject(Error('No se pudo leer la foto.'));
+			reader.readAsDataURL(file);
+		});
 	}
 	function mount(root) {
 		const trigger=root.querySelector('[data-grupo="personas"]');
@@ -115,7 +134,7 @@
 			}
 			if (response.status===409) throw Error('Hay un cambio previo o un conflicto. Actualiza la ficha antes de continuar.');
 			if (response.status===413) throw Error('El archivo excede el tamaño permitido.');
-			if ([400,422].includes(response.status)) throw Error('Revisa los datos ingresados. El servidor rechazó la solicitud.');
+			if ([400,422].includes(response.status)) throw Error(payload?.foto?'Revisa los datos y la foto. Usa un JPG o PNG válido, sin animación, de hasta 1.5 MB y 16 MP, con al menos 80 px por lado.':'Revisa los datos ingresados. El servidor rechazó la solicitud.');
 			const result = await response.json();
 			if (!response.ok || result.ok!==true || !active()) throw Error('No se pudo confirmar la operación.');
 			return result;
@@ -489,10 +508,10 @@
 			const reader=element('input');
 			reader.type='checkbox';
 			const allowReader=()=>!person&&data?.permisos.envioFacialAlta===true&&canPhoto(null)&&choices.selected().length===1&&choices.selected()[0]==='ocupante';
-			const resetReader=()=>{reader.checked=false;if(jpeg)render();};
-			let jpeg='',reading=false,invalid=false,editing=false;
+			const resetReader=()=>{reader.checked=false;if(original)render();};
+			let original='',reading=false,invalid=false,editing=false;
 			function validate(){
-				save.disabled=busy||reading||invalid||!!jpeg&&(!consent.checked||!canPhoto(person))||readOnly&&!jpeg;
+				save.disabled=busy||reading||invalid||!!original&&(!consent.checked||!canPhoto(person))||readOnly&&!original;
 			}
 			consent.onchange=validate;
 			const pick=()=>{if(canPhoto(person)&&!reading)file.click();};
@@ -502,12 +521,12 @@
 				file.value='';
 				reading=true;
 				invalid=false;
-				jpeg='';
+				original='';
 				reader.checked=consent.checked=false;
 				message('');
 				render();
-				try{jpeg=await photo(current);}
-				catch{invalid=true;if(box.isConnected)message('No se pudo leer la foto. Selecciona un JPG o PNG de hasta 5 MB.',true);}
+				try{original=await photo(current);}
+				catch(error){invalid=true;if(box.isConnected)message(error.constructor===Error?error.message:'No se pudo leer la foto. Verifica el formato JPG o PNG.',true);}
 				finally{reading=false;if(box.isConnected)render();}
 			};
 			function render(){
@@ -516,10 +535,10 @@
 				box.hidden=!facial();
 				if(box.hidden){validate();box.updateSave?.();return;}
 				const tools=element('div','','photo-tools');
-				if(jpeg){
+				if(original){
 					const preview=element('img','','face-preview');
 					preview.alt='Foto seleccionada';
-					preview.src=jpeg;
+					preview.src=original;
 					box.append(preview);
 				}else box.append(portrait(person));
 				box.append(tools);
@@ -535,26 +554,26 @@
 					tools.append(go);
 				}
 				if(canPhoto(person)&&(!person?.tieneFoto||editing)){
-					const choose=button(reading?'Procesando…':jpeg||person?.tieneFoto?'Cambiar foto':'Agregar foto',pick);
+					const choose=button(reading?'Procesando…':original||person?.tieneFoto?'Cambiar foto':'Agregar foto',pick);
 					choose.disabled=reading;
 					tools.append(file,choose);
 					if(editing&&!reading)tools.append(button('Cancelar',()=>{
-						editing=invalid=consent.checked=false;jpeg='';message('');render();
+						editing=invalid=consent.checked=false;original='';message('');render();
 					}));
 					if(invalid)tools.append(button('Continuar sin cambiar foto',()=>{invalid=false;message('');render();}));
-					if(jpeg){
-						tools.append(button('Descartar foto',()=>{jpeg='';consent.checked=false;render();}));
+					if(original){
+						tools.append(button('Descartar foto',()=>{original='';consent.checked=false;render();}));
 						const label=element('label');
-						label.append(consent,' Autorizo el uso de esta foto para acceso facial. La foto se guardará en Neibora.');
+						label.append(consent,' Autorizo el uso de esta foto para acceso facial. Neibora conservará el archivo original.');
 						tools.append(label);
 						if(allowReader()){
 							const send=element('label');
-							send.append(reader,' Autorizo también enviar esta foto al lector para registrar el acceso facial de esta persona.');
+							send.append(reader,' Autorizo también enviar una copia optimizada al lector para registrar el acceso facial de esta persona.');
 							tools.append(send);
 						}else reader.checked=false;
 						if(facial().campos.includes('sinRestriccion'))tools.append(element('small','El acceso facial hereda el horario de la persona. Reemplazar la foto conserva las restricciones y pausas.'));
 					}else{
-						tools.append(element('small','Foto frontal · JPG o PNG hasta 5 MB'));
+						tools.append(element('small','JPG o PNG frontal · Hasta 1.5 MB y 16 MP · Mínimo 80 px por lado'));
 						if(!reading&&person?.puedeEliminarFoto===true&&person.tieneFoto&&facial().operaciones.includes('eliminarFoto')){
 							tools.append(button('Eliminar foto',()=>{
 								if(dirty())return message('Guarda primero los cambios de la ficha antes de eliminar la foto.',true);
@@ -564,7 +583,7 @@
 						}
 					}
 				}
-				if(person&&!jpeg){
+				if(person&&!original){
 					tools.append(element('small',photoStatus(person)));
 					if(person.estadoFoto==='registrada'&&!person.puedeEliminarFoto)tools.append(element('small','La baja del rostro en el lector aún no está disponible.'));
 				}
@@ -573,7 +592,7 @@
 			}
 			box.refresh=render;
 			render();
-			return {box,pick,resetReader,expand:()=>{box.classList.add('expanded');render();},ready:()=>{validate();return !save.disabled;},payload:()=>jpeg?{foto:jpeg,consentimiento:true,...(reader.checked&&allowReader()?{enviarAlLector:true}:{})}:{}};
+			return {box,pick,resetReader,expand:()=>{box.classList.add('expanded');render();},ready:()=>{validate();return !save.disabled;},payload:()=>original?{foto:original,consentimiento:true,...(reader.checked&&allowReader()?{enviarAlLector:true}:{})}:{}};
 		}
 		function expiresAt(tag){
 			if(!tag.estadoPermisos || !tag.fechaPermisos)return null;
