@@ -17,10 +17,10 @@
 				<![CDATA[
 				.panel{display:none}.panel[data-panel="domicilio"]{display:block}
 				html[data-domicilio-tab] .panel{display:none}
-				html[data-domicilio-tab="domicilio"] [data-panel="domicilio"],html[data-domicilio-tab="contactos"] [data-panel="contactos"],html[data-domicilio-tab="residentes"] [data-panel="residentes"],html[data-domicilio-tab="mascotas"] [data-panel="mascotas"],html[data-domicilio-tab="vehiculos"] [data-panel="vehiculos"],html[data-domicilio-tab="preferencias"] [data-panel="preferencias"]{display:block}
+				html[data-domicilio-tab="domicilio"] [data-panel="domicilio"],html[data-domicilio-tab="contactos"] [data-panel="contactos"],html[data-domicilio-tab="residentes"] [data-panel="residentes"],html[data-domicilio-tab="mascotas"] [data-panel="mascotas"],html[data-domicilio-tab="vehiculos"] [data-panel="vehiculos"],html[data-domicilio-tab="tags"] [data-panel="tags"],html[data-domicilio-tab="personas"] [data-panel="personas"],html[data-domicilio-tab="preferencias"] [data-panel="preferencias"]{display:block}
 				.tab[data-tab="domicilio"]{background:var(--primary);color:#fff;box-shadow:0 7px 18px rgba(7,95,85,.2)}
 				html[data-domicilio-tab] .tab[data-tab="domicilio"]{background:transparent;color:#48605c;box-shadow:none}
-				html[data-domicilio-tab="domicilio"] [data-tab="domicilio"],html[data-domicilio-tab="contactos"] [data-tab="contactos"],html[data-domicilio-tab="residentes"] [data-tab="residentes"],html[data-domicilio-tab="mascotas"] [data-tab="mascotas"],html[data-domicilio-tab="vehiculos"] [data-tab="vehiculos"],html[data-domicilio-tab="preferencias"] [data-tab="preferencias"]{background:var(--primary);color:#fff;box-shadow:0 7px 18px rgba(7,95,85,.2)}
+				html[data-domicilio-tab="domicilio"] [data-tab="domicilio"],html[data-domicilio-tab="contactos"] [data-tab="contactos"],html[data-domicilio-tab="residentes"] [data-tab="residentes"],html[data-domicilio-tab="mascotas"] [data-tab="mascotas"],html[data-domicilio-tab="vehiculos"] [data-tab="vehiculos"],html[data-domicilio-tab="tags"] [data-tab="tags"],html[data-domicilio-tab="personas"] [data-tab="personas"],html[data-domicilio-tab="preferencias"] [data-tab="preferencias"]{background:var(--primary);color:#fff;box-shadow:0 7px 18px rgba(7,95,85,.2)}
 				]]>
 			</style>
 
@@ -54,6 +54,14 @@
 								<xsl:with-param name="icon">home</xsl:with-param>
 								<xsl:with-param name="label">Domicilio</xsl:with-param>
 							</xsl:call-template>
+							<xsl:choose>
+								<xsl:when test="Domicilio/@gestion='1'">
+									<xsl:call-template name="tab">
+										<xsl:with-param name="id">personas</xsl:with-param>
+										<xsl:with-param name="label">Personas</xsl:with-param>
+									</xsl:call-template>
+								</xsl:when>
+								<xsl:otherwise>
 							<xsl:call-template name="tab">
 								<xsl:with-param name="id">contactos</xsl:with-param>
 								<xsl:with-param name="icon">contact_phone</xsl:with-param>
@@ -64,6 +72,8 @@
 								<xsl:with-param name="icon">groups</xsl:with-param>
 								<xsl:with-param name="label">Residentes</xsl:with-param>
 							</xsl:call-template>
+								</xsl:otherwise>
+							</xsl:choose>
 							<xsl:call-template name="tab">
 								<xsl:with-param name="id">mascotas</xsl:with-param>
 								<xsl:with-param name="icon">pets</xsl:with-param>
@@ -74,6 +84,13 @@
 								<xsl:with-param name="icon">directions_car</xsl:with-param>
 								<xsl:with-param name="label">Vehículos</xsl:with-param>
 							</xsl:call-template>
+							<xsl:if test="Domicilio/@gestion='1'">
+								<xsl:call-template name="tab">
+									<xsl:with-param name="id">tags</xsl:with-param>
+									<xsl:with-param name="icon">sell</xsl:with-param>
+									<xsl:with-param name="label">Tags vehiculares</xsl:with-param>
+								</xsl:call-template>
+							</xsl:if>
 							<xsl:call-template name="tab">
 								<xsl:with-param name="id">preferencias</xsl:with-param>
 								<xsl:with-param name="icon">notifications</xsl:with-param>
@@ -91,6 +108,14 @@
 									<xsl:apply-templates select="Configuracion/Campos[@grupo='domicilio']/Campo" mode="input"/>
 								</div>
 							</section>
+							<xsl:choose>
+								<xsl:when test="Domicilio/@gestion='1'">
+									<xsl:call-template name="collection-panel">
+										<xsl:with-param name="panel">personas</xsl:with-param>
+										<xsl:with-param name="label">Personas</xsl:with-param>
+									</xsl:call-template>
+								</xsl:when>
+								<xsl:otherwise>
 							<xsl:call-template name="collection-panel">
 								<xsl:with-param name="panel">contactos</xsl:with-param>
 								<xsl:with-param name="icon">contact_phone</xsl:with-param>
@@ -109,6 +134,8 @@
 								<xsl:with-param name="label">Agregar residente</xsl:with-param>
 								<xsl:with-param name="nodes" select="Residentes/Residente"/>
 							</xsl:call-template>
+								</xsl:otherwise>
+							</xsl:choose>
 							<xsl:call-template name="collection-panel">
 								<xsl:with-param name="panel">mascotas</xsl:with-param>
 								<xsl:with-param name="icon">pets</xsl:with-param>
@@ -127,6 +154,11 @@
 								<xsl:with-param name="label">Agregar vehículo</xsl:with-param>
 								<xsl:with-param name="nodes" select="Vehiculos/Vehiculo"/>
 							</xsl:call-template>
+							<xsl:if test="Domicilio/@gestion='1'">
+								<xsl:call-template name="collection-panel">
+									<xsl:with-param name="panel">tags</xsl:with-param>
+								</xsl:call-template>
+							</xsl:if>
 							<section class="panel card" data-panel="preferencias">
 								<xsl:call-template name="panel-head">
 									<xsl:with-param name="icon">notifications</xsl:with-param>
@@ -198,7 +230,7 @@
 		<xsl:param name="nodes"/>
 		<section class="panel card" data-panel="{$panel}">
 			<xsl:choose>
-			<xsl:when test="Domicilio/@gestion='1' and ($panel='contactos' or $panel='residentes' or $panel='vehiculos')">
+			<xsl:when test="Domicilio/@gestion='1' and ($panel='personas' or $panel='vehiculos' or $panel='tags')">
 				<div class="home-panel home-inline" data-vivienda="{Domicilio/@publicUid}" data-direccion="{Domicilio/@nombre}" data-grupo="{$panel}">
 					<p role="status">Consultando permisos…</p>
 				</div>
