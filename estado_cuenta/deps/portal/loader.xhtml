@@ -1,0 +1,10 @@
+<template role="status" aria-live="polite">
+  <script>
+    if (self.dataset.loadingMessage) {
+      self.querySelector('.loader-message').textContent = self.dataset.loadingMessage;
+    }
+  </script>
+  <span class="loader-brand" aria-hidden="true"><img src="/assets/img/logo.png" alt="" width="36" height="38"/></span>
+  <progress part="progress" max="100" aria-label="Progreso"></progress>
+  <span class="loader-message" part="message"><slot/></span>
+</template>

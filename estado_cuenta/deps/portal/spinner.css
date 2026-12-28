@@ -1,0 +1,34 @@
+px-loader {
+  display:inline-grid; grid-template-columns:minmax(0,1fr); justify-items:center;
+  gap:.75rem; vertical-align:middle; max-width:100%; text-align:center;
+  font:500 1rem/1.4 system-ui,sans-serif; color:inherit;
+}
+px-loader .loader-brand {
+  position:relative; display:grid; place-items:center;
+  width:7.5rem; height:7.5rem; background:white; border-radius:50%;
+  box-shadow:0 0 14px #ffffff70;
+}
+px-loader .loader-brand::before {
+  content:""; position:absolute; inset:0; border-radius:50%;
+  border:8px solid #c8e3df; border-left-color:#00796b;
+  animation:portal-turn 1s linear infinite;
+}
+px-loader .loader-brand img { width:60px; height:64px; object-fit:contain; }
+px-loader progress { width:min(9rem,100%); height:.55rem; accent-color:#00a68d; }
+px-loader .loader-message {overflow-wrap:anywhere}
+@keyframes portal-turn { to { transform:rotate(1turn) } }
+.portal-request-spinner, #account-status > px-loader, #loteador-cargando[role="status"]:not([hidden]) > px-loader {
+  position:fixed; inset:0; width:100%; height:100%; z-index:1091;
+  align-content:center; box-sizing:border-box; padding:1rem; pointer-events:auto; cursor:wait;
+  color:white; text-shadow:0 1px 3px #000; background:rgba(0,0,0,.4);
+  animation:portal-appear .15s .18s backwards;
+}
+@keyframes portal-appear { from { opacity:0 } }
+/* El main del shell crea una capa por debajo de la barra de navegación. */
+#shell main:has(#account-status > px-loader) { z-index:auto; }
+body:has(#account-status px-loader) .portal-request-spinner,
+.portal-request-spinner:has(~ .portal-request-spinner) {display:none}
+@media (prefers-reduced-motion:reduce) { px-loader,px-loader .loader-brand::before {animation:none!important} }
+@media print { px-loader {display:none!important} }
+
+#tags-host:not(:empty) + px-loader {display:none}

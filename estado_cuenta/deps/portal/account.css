@@ -1,0 +1,49 @@
+.portal-account { position: relative; margin-left: 8px; color: #075b43; font: 14px 'Segoe UI', Arial, sans-serif; }
+.portal-account-summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; cursor: pointer; list-style: none; border-radius: 6px; }
+.portal-account-summary::-webkit-details-marker { display: none; }
+.portal-account-summary:hover { background: #edf5f3; }
+.portal-account-summary:focus-visible { outline: 2px solid #075b43; }
+.portal-account-summary svg { flex-shrink: 0; }
+.portal-account-name { max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.portal-account-dropdown { position: absolute; top: 100%; right: 0; min-width: 170px; padding: 6px; border: 1px solid #dce7e3; border-radius: 6px; background: #fff; box-shadow: 0 6px 18px #0002; z-index: 1030; }
+.portal-account-dropdown button { display: block; width: 100%; border: 0; padding: 10px 12px; text-align: left; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.portal-account-dropdown button:hover { background: #edf5f3; }
+#shell.tags-shell > nav.navbar .acciones-tags-buttons { position: static; }
+#shell:is(.tags-shell,.resultados-shell) > .portal-shell-header { padding-right: min(490px, 45vw); }
+.portal-login-dialog { margin: auto; padding: 24px; min-width: min(360px, calc(100vw - 32px)); max-width: calc(100vw - 32px); border: 1px solid #dce7e3; border-radius: 10px; color: #172b29; background: #fff; }
+.portal-login-dialog::backdrop { background: #0006; }
+.portal-login-close { display: block; margin-left: auto; border: 1px solid #b3c9c6; padding: 6px 12px; border-radius: 5px; color: #075b43; background: #fff; }
+.portal-login-dialog .login { padding-top: 20px; }
+.dark .portal-account { color: #a7f3d0; }
+.dark .portal-account-dropdown, .dark .portal-login-dialog { background: #0f172a; color: #a7f3d0; border-color: #334155; }
+.dark .portal-account-summary:hover, .dark .portal-account-dropdown button:hover { background: #1e293b; }
+@media (max-width: 640px) {
+ .portal-account { margin-left: 2px; font-size: 12px; }
+ .portal-account-summary { padding: 0 2px; gap: 4px; }
+ .portal-account-name { max-width: 100px; }
+ #shell:is(.tags-shell,.resultados-shell) > .portal-shell-header { padding: 64px 16px 12px; }
+}
+@media print { .portal-account, .portal-login-dialog { display: none !important; } }
+
+dialog.portal-login-dialog:has(.login-panel) {
+  width:min(420px,calc(100vw - 24px)); min-width:0; max-height:calc(100dvh - 24px);
+  padding:16px; overflow:auto; background:white; border-radius:16px;
+}
+.portal-login-dialog .login:has(.login-panel) {
+  position:static; min-height:0; height:auto; width:100%; margin-inline:0; padding:0; background:none;
+}
+.portal-login-dialog .login-panel { border:0; box-shadow:none; padding:0 12px 10px; }
+.portal-login-dialog .login-panel .login-panel-logo { height:58px; width:auto; margin:0 auto 12px; }
+@media (max-height: 650px) {
+  .portal-login-dialog .login:has(.login-panel) { margin-block:0; }
+  .portal-login-dialog .login-panel .login-panel-logo { height:44px; margin-bottom:6px; }
+  .portal-login-dialog .login-panel form.form-signin,
+  .portal-login-dialog .login-panel .login-copyright { margin-top:10px; }
+  .portal-login-dialog .login-panel .login-divider { margin:10px 0; }
+}
+.portal-login-dialog .login-panel h1 { font-size:24px; color:#004d40; }
+.portal-login-dialog .login-panel .btn-primary { background:#005a4f; border-color:#005a4f; }
+.portal-login-dialog .login-panel input:focus { border-color:#00796b; box-shadow:0 0 0 3px #00796b30; }
+
+.portal-login-dialog .login-panel:has(.login-authorizing:not([hidden])) .login-alternatives { visibility:hidden; }
+.portal-login-dialog .login-panel .btn-primary { box-shadow:none; }

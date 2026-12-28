@@ -1,0 +1,56 @@
+.account-directory {width:min(1120px,94vw);align-self:start;text-align:left;padding:28px 8px;color:inherit}
+.account-directory h2,.payment-receipt h2 {font-size:1.45rem;font-weight:700;margin-bottom:12px}
+.account-directory input {display:block;border:1px solid #b3c9c6;border-radius:8px;margin:16px 0 6px;width:min(100%,400px);padding:10px;background:transparent}
+.account-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(225px,100%),1fr));gap:12px;margin-top:15px}
+.account-grid a {background:white;border:1px solid #d3e3e0;border-radius:12px;padding:17px;color:#005a4f;font-weight:600;overflow-wrap:anywhere}
+.account-grid a::after {content:'→';float:right}
+.account-grid a:hover {background:#e6f5f1;border-color:#008477}
+.dark .account-grid a {color:#adf6de;background:#172033}
+.account-app :is(a[data-receipt],.receipt-list),#account-status>a,.account-directory>a {display:block;cursor:pointer;color:#00796b;text-decoration:underline;font-weight:600;padding:5px 0}
+.account-table .amount :is(a[data-receipt],button.receipt-list) {display:inline-block;text-align:right;padding:0;border:0;background:none;font:inherit;color:#00796b;text-underline-offset:2px}
+.account-table .receipt-list small {display:block}
+.dark .account-app :is(a[data-receipt],.receipt-list),.dark #account-status a {color:#86efca}
+.payment-receipt {margin:auto;width:min(490px,94vw);max-height:90dvh;overflow:auto;border:0;border-radius:16px;padding:28px;color:#18333a;background:white;overflow-wrap:anywhere}
+.payment-receipt::backdrop {background:#10282580}
+.payment-receipt strong,.receipt-total {color:#005a4f}
+.receipt-total {font-size:1.8rem;font-weight:bold;padding:15px 0;border-bottom:1px solid #cfdfdd}
+.payment-receipt > header,.payment-receipt > footer {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.payment-receipt > footer {justify-content:end;margin-top:20px}
+.payment-receipt > footer[hidden],.payment-receipt .receipt-tools {display:none}
+.payment-receipt button {padding:9px 14px;border-radius:8px;border:1px solid #005a4f;color:#005a4f}
+.payment-receipt > footer button:last-child {background:#005a4f;color:white}
+.payment-receipt .receipt-summary {margin-top:1rem}
+.payment-receipt .receipt-total {display:block}
+.payment-receipt dl {display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:1rem}
+.payment-receipt dd {margin:0;text-align:right}
+.payment-receipt.full-document {width:min(960px,96vw);padding:16px}
+.payment-receipt .receipt-view img {max-height:64px}
+.payment-receipt .receipt-view table {width:100%;table-layout:fixed}
+.payment-receipt .receipt-view td {padding:.75rem;border-bottom:1px solid #dae8e5}
+.payment-receipt .receipt-view h1 {font-size:1.4rem;font-weight:bold}
+.payment-receipt .receipt-view h3 {margin:1.25rem 0 .5rem;font-weight:bold}
+@media(max-width:540px){.payment-receipt {padding:14px}.payment-receipt .receipt-view :is(.p-8,.px-4,td,th){padding:5px}}
+@media print {
+ .payment-receipt>footer,.payment-receipt>header button,.payment-receipt.full-document>header {display:none!important}
+ body:has(.payment-receipt[open]) > :not(.payment-receipt),.account-table .receipt-list small {display:none!important}
+ .account-table .amount :is(a[data-receipt],.receipt-list) {color:inherit!important;text-decoration:none!important}
+ .payment-receipt[open] {position:static!important;max-height:none;overflow:visible;width:100%;margin:0}
+ .payment-receipt::backdrop {background:none}
+}
+
+.payment-receipt .receipt-evidence {display:block;margin-top:1rem;color:#005a4f;text-decoration:underline}
+@media print {.payment-receipt .receipt-evidence {display:none!important}}
+.reclass-action {display:block;color:#00685b;text-decoration:underline;background:none;border:0;padding:4px 0;font-weight:600}
+#reclassification {margin:auto;width:min(92vw,460px);max-height:90dvh;padding:24px;border:none;border-radius:16px;color:#18343a;background:white}
+#reclassification::backdrop {background:#09243599}
+#reclassification form,#reclassification label {display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#reclassification label {gap:5px;font-weight:600}
+#reclassification h2 {font-size:1.25rem;font-weight:700;margin:0}
+#reclassification p {margin:0;overflow-wrap:anywhere}
+#reclassification p:empty {display:none}
+#reclassification .preview {padding:12px;border-radius:8px;background:#e8f6f3;font-size:.92rem}
+#reclassification :is(input,select) {width:100%;border:1px solid #90a7ac;border-radius:8px;padding:10px;font-weight:400}
+#reclassification footer {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+#reclassification button {padding:10px;border-radius:8px;background:#eff4f5}
+#reclassification button[type=submit] {background:#00685b;color:white}
+#reclassification button:disabled {opacity:.48}

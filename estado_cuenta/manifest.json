@@ -1,0 +1,52 @@
+{
+  "sources": {
+    "px-loader": "/estado_cuenta/deps/portal/loader.xhtml",
+    "#": "shell.xml",
+    "#shell": "shell.xml",
+    "#menu": "/estado_cuenta/deps/estado_resultados/menu.xml",
+    "#sitemap": {
+      "server:request": {
+        "FROM": "Platform.MenuWeb"
+      }
+    },
+    "#domicilios": { "server:request": { "FROM": "Platform.Domicilios" } },
+    "#login": "/estado_cuenta/deps/portal/login.xml",
+    "^#(?!domicilios$|shell$|menu$|sitemap$|login$|settings$|ws$)([a-z0-9-]+)$": {
+      "server:request": {
+        "FROM": "Platform.EstadoCuenta",
+        "@coto": "$1"
+      }
+    },
+    "^px-(?!loader$)(.+)": "/estado_cuenta/deps/widgets/$1.xhtml"
+  },
+  "server": {
+    "request": "https://server.neibora.com/request.asp",
+    "login": "POST https://server.neibora.com/login.asp"
+  },
+  "session": {
+    "server": "https://server.neibora.com",
+    "authorization": "guest:any"
+  },
+  "settings": {
+    "/estado_cuenta/deps/portal/loader.xhtml": { "cache": "reload" },
+    "~.xslt||~.xml": {
+      "cache": "reload"
+    },
+    "~.asp": {
+      "authentication": "#login",
+      "headers": {
+        "authorization": "${xover.session.authorization}",
+        "x-desarrollo": "${xo.state.desarrollo}",
+        "x-referer-id": "${xover.session.referer_id}",
+        "Cache-Control": "no-store"
+      },
+      "cache": "no-store"
+    },
+    "^#(.+)$": {
+      "cache": "no-store"
+    }
+  },
+  "state": {
+    "desarrollo": "${(xover.site.seed || \"\").replace(/^#|(_\\d+)+$/g,\"\") || xover.site.location.url.foldername}"
+  }
+}
