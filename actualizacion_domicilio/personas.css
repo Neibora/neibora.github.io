@@ -82,6 +82,14 @@ px-loader.home-loading:focus-visible {outline:3px solid white;outline-offset:-6p
 .home-panel article.person-row .face-frame{width:48px;height:48px;font-size:16px}
 .home-panel article.person-row .portrait-column:not([hidden]){flex-basis:84px;gap:3px}
 .home-panel article.person-row .portrait-column button{padding:3px 5px}
+.home-panel .tools .order-contacts{margin-left:auto}
+.home-panel .contact-order{list-style:none;margin:0;padding:0}
+.home-panel .contact-order li{display:grid;grid-template-columns:26px minmax(0,1fr) 38px 38px;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #dce9e6;overflow-wrap:anywhere;cursor:grab}
+.home-panel .contact-order li>span{background:#e4f3f0;color:#00594f;border-radius:50%;text-align:center;line-height:26px;font-weight:600}
+.home-panel .contact-order li:first-child>span{background:#00594f;color:white}
+.home-panel .contact-order button{padding:5px;font-size:18px}
+.home-panel .contact-order button:disabled{cursor:default;opacity:.35}
+.home-panel .contact-order .drop-target{background:#e4f3f0;outline:2px solid #008476}
 .home-panel .role-counts {font-size:14px;color:#516670}
 .home-panel .owner {color:#07594f;font-weight:600}
 
