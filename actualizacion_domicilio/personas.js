@@ -835,7 +835,7 @@
 			const allowed=showTags&&tagAllowed();
 			tools.querySelector('.assign-tag')?.remove();
 			if(allowed)tools.append(button('Asignar nueva tag',assignTag,'primary assign-tag'));
-			for(const control of tags.querySelectorAll('.tag-switch')){
+			for(const control of tags.querySelectorAll('.tag-switch,.tag-warning')){
 				control.hidden=!schedules?.methods().some(m=>m.clave==='tag'&&m.campos.includes('tagId'));
 				control.disabled=!allowed||control.dataset.locked==='true';
 			}
@@ -865,17 +865,46 @@
 				};
 			};
 		}
-		function changeTag(tag) {
+		function tagDoors(tag,details){
+			const doors=Array.isArray(tag.puertas)?tag.puertas.filter(p=>typeof p?.nombre==='string'&&p.nombre.trim()):[];
+			if(!Array.isArray(tag.puertas))return;
+			if(!doors.length){
+				details.append(element('small','Sin puertas vinculadas en el inventario.'));
+				return;
+			}
+			const list=element('ul','','tag-doors');
+			list.setAttribute('aria-label','Puertas de la tag');
+			for(const door of doors){
+				const item=element('li');
+				const expected=door.esperado===true?'Habilitada':door.esperado===false?'Deshabilitada':'Sin definir';
+				const time=localTime(door.fechaConfirmacion);
+				const current=time==='Sin fecha'||typeof door.actual!=='boolean'?null:door.actual;
+				const value=current===null?'Sin confirmar':current?'Habilitada':'Deshabilitada';
+				item.append(element('strong',door.nombre),element('span','Solicitado: '+expected),
+					element('span','Último estado: '+value,current!==null&&typeof door.esperado==='boolean'&&current!==door.esperado?'pending':''));
+				if(current!==null)item.append(element('small',time));
+				list.append(item);
+			}
+			details.append(list);
+		}
+		function canChangeTag(tag,cancel){
+			if(!tagAllowed()||!data.tags.includes(tag)||tag.version==null||typeof tag.estadoBD!=='boolean')return false;
+			if(cancel)return tag.estadoBD===false&&tag.desactivacionPendiente===true&&tag.puedeCancelarDesactivacion===true;
+			return tag.puedeCambiar===true&&!tag.pendiente&&!data.estadoTagsPendiente&&!tag.desactivacionPendiente;
+		}
+		function changeTag(tag,cancel=false) {
+			if(!active()||busy||!canChangeTag(tag,cancel))return;
 			const enable=!tag.estadoBD;
 			const verb=enable?'Habilitar':'Deshabilitar';
-			const {form,save}=editor(verb+' tag vehicular',verb+' tag');
+			const {form,save}=editor(cancel?'¿Cancelar la desactivación?':verb+' tag vehicular',cancel?'Reactivar tag':verb+' tag');
 			if (!enable) save.className='danger';
-			form.prepend(element('p',tagNumber(tag)+' · '+trigger.dataset.direccion),
-				element('p','Se actualizará el estado en la base de datos y se notificará a Neibora. El estado físico se consulta por separado.'));
+			const number=element('p',tagNumber(tag)+' · '+trigger.dataset.direccion);
+			form.prepend(number);
+			if(cancel)number.after(element('p','Se solicitará reactivar la tag con los permisos que tenía.'));
 			form.onsubmit=event=>{
 				event.preventDefault();
-				if(!data?.tags.includes(tag)||!tag.puedeCambiar||tag.pendiente||!tagAllowed())return message('Actualiza la ficha antes de continuar.',true);
-				submit({accion:'tag',id:tag.id,version:tag.version,habilitado:enable},'Estado de la tag actualizado.');
+				if(!canChangeTag(tag,cancel))return message('Actualiza la ficha antes de continuar.',true);
+				submit({accion:'tag',id:tag.id,version:tag.version,habilitado:enable,...(cancel?{cancelarDesactivacion:true,confirmar:true}:{})},'');
 			};
 		}
 		function canOrder(){
@@ -1036,7 +1065,7 @@
 				head.append(th);
 			}
 			const body=table.createTBody();
-			tags.append(table,element('small','El estado corresponde a la base de datos. Selecciona un número para consultar los permisos por puerta.','tag-note'));
+			tags.append(table,element('small','Selecciona un número para consultar los permisos por puerta.','tag-note'));
 			for (const tag of data.tags) {
 				const number=tagNumber(tag);
 				const row=element('tr'),details=element('td'),more=element('tr');
@@ -1059,7 +1088,24 @@
 				lastAccess.textContent=time==='Sin fecha'?'Sin registro':time;
 				const pending=tag.pendiente===true || data.estadoTagsPendiente===true;
 				const state=tag.estadoBD;
-				if(typeof state==='boolean'){
+				const partial=[tag.estadoPermisos,tag.estadoSincronizado??data.estadoSincronizado].some(state=>/incomplet|parcial|desactualiz|caduc|vencid|expirad|obsolet|stale|partial/i.test(state||''));
+				const channels=Array.isArray(tag.permisosCanal)?tag.permisosCanal:[];
+				const valid=channels.every(c=>Number.isInteger(c?.canal) && c.canal>=1 && c.canal<=64) && new Set(channels.map(c=>c.canal)).size===channels.length;
+				const confirmed=(!tag.estadoPermisos || (tag.estadoPermisos==='sincronizado' && expiresAt(tag)!==null)) && !expired(tag) && !partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
+				const known=confirmed && typeof tag.habilitado==='boolean' && channels.every(c=>typeof c.habilitado==='boolean');
+				tagDoors(tag,details);
+				const waiting=state===false&&(tag.desactivacionPendiente===true||tag.pendiente===true||(!expired(tag)&&tag.puertasHabilitadas>0));
+				if(waiting){
+					const count=Number.isInteger(tag.puertasHabilitadas)?tag.puertasHabilitadas:null;
+					const reason=count>0?(count===1?'1 puerta sigue habilitada':count+' puertas siguen habilitadas'):'Falta confirmar la desactivación en las puertas';
+					const control=button('⚠',()=>changeTag(tag,true),'tag-warning');
+					const canCancel=tag.puedeCancelarDesactivacion===true&&tag.desactivacionPendiente===true&&tag.version!=null;
+					control.dataset.locked=String(!canCancel);
+					control.disabled=!canChangeTag(tag,true);
+					control.title=reason+(canCancel&&data.permisos.administrador?' · Cancelar desactivación':'');
+					control.setAttribute('aria-label',control.title+' · '+number);
+					status.append(control,element('small','Deshabilitada'),element('small',reason,'pending'));
+				}else if(typeof state==='boolean'){
 					const control=button('',()=>changeTag(tag),'tag-switch');
 					control.setAttribute('role','switch');
 					control.setAttribute('aria-checked',String(state));
@@ -1069,16 +1115,13 @@
 					control.disabled=!tagAllowed()||control.dataset.locked==='true';
 					status.append(control,element('small',state?'Habilitada':'Deshabilitada'));
 				}else status.append(element('small','Sin confirmar'));
-				if(pending)status.append(element('small','Pendiente','pending'));
+				if(pending&&!waiting)status.append(element('small','Pendiente','pending'));
 				row.append(first,lastAccess,status);
 				body.append(row,more);
-				const partial=[tag.estadoPermisos,tag.estadoSincronizado??data.estadoSincronizado].some(state=>/incomplet|parcial|desactualiz|caduc|vencid|expirad|obsolet|stale|partial/i.test(state||''));
-				const channels=Array.isArray(tag.permisosCanal)?tag.permisosCanal:[];
-				const valid=channels.every(c=>Number.isInteger(c?.canal) && c.canal>=1 && c.canal<=64) && new Set(channels.map(c=>c.canal)).size===channels.length;
-				const confirmed=(!tag.estadoPermisos || (tag.estadoPermisos==='sincronizado' && expiresAt(tag)!==null)) && !expired(tag) && !partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
-				const known=confirmed && typeof tag.habilitado==='boolean' && channels.every(c=>typeof c.habilitado==='boolean');
+
 
 				if(channels.length && valid){
+					details.append(element('small','Configuración por canal'));
 					const list=element('ul','','tag-channels');
 					list.setAttribute('aria-label','Permisos por canal');
 					for(const channel of [...channels].sort((a,b)=>a.canal-b.canal)){
