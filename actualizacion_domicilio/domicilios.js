@@ -241,7 +241,7 @@
   if(target.dataset.route===route && !target.querySelector('[data-inicial]'))return
   target.dataset.route=route
   if(xover.session.status!=='authorized'){
-   if(leerUID())return compartida(target)
+   window.portalUidLogin?.checkSession()
    target.textContent='Inicia sesión en el portal para consultar tus domicilios.'
    return
   }

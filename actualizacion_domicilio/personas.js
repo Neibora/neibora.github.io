@@ -71,7 +71,10 @@
 				const headers={Username:identity,Authentication:session.id_token};
 				if(payload)headers['Content-Type']='application/json';
 				return fetch(params?url+'?'+new URLSearchParams(params):url,{headers,method:payload?'POST':'GET',body:payload?JSON.stringify(payload):undefined,
-					cache:'no-store',redirect:'error',signal:AbortSignal.any([controller.signal,signal,AbortSignal.timeout(30000)])});
+					cache:'no-store',redirect:'error',signal:AbortSignal.any([controller.signal,signal,AbortSignal.timeout(30000)])}).then(response=>{
+					if(response.status===401 && active())window.portalUidLogin?.expired();
+					return response;
+				});
 			}
 		};
 		const fiscal=window.homeFiscal(context);
@@ -101,6 +104,7 @@
 			const response = await fetch(history?url+'?eventos=1':url, {method:payload?'POST':'GET',headers,cache:'no-store',redirect:'error',
 				signal:AbortSignal.any([controller.signal,...(readSignal?[readSignal]:[]),AbortSignal.timeout(payload?120000:60000)]),
 				body:payload ? JSON.stringify(payload) : undefined});
+			if(response.status===401 && active())window.portalUidLogin?.expired();
 			if ([401,403].includes(response.status)) {
 				addressPermission();
 				events?.replaceChildren();
@@ -320,7 +324,10 @@
 			const sections=[];
 			function select(index){
 				if(index===2&&person)schedules?.attach(rules,person,showPhoto);
-				save.hidden=index>1||readOnly&&!canPhoto(person);
+				if(index===0)personal.insertBefore(photoInput.box,name.parentElement);
+				if(index===2&&person)photoArea.append(photoInput.box);
+				photoInput.box.querySelector('.photo-access')?.toggleAttribute('hidden',index===2);
+				save.hidden=index===3||index===2&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
 				sections.forEach(({tab,pane},i)=>{
 					pane.hidden=i!==index;
 					tab.setAttribute('aria-pressed',String(i===index));
@@ -339,7 +346,6 @@
 				return pane;
 			}
 			const personal=section('Datos personales'),roles=section('Roles'),access=section('Accesos'),tax=section('Datos fiscales');
-			select(0);
 			const canClassify=!person || (data.permisos.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles));
 			if(person?.esPropietario)roles.append(element('small','Propietario · Solo consulta','owner'));
 			const choices=roleFields(roles,person?rolesOf(person):[tipo],canClassify&&!readOnly);
@@ -348,8 +354,10 @@
 			for(const pane of [personal,roles])pane.addEventListener('input',e=>{
 				if(!e.target.closest('.photo-editor'))changedFields=true;
 			});
-			const photoInput=photoEditor(person,save,readOnly);
-			if(readOnly)photoInput.box.updateSave=()=>save.hidden=personal.hidden||!canPhoto(person);
+			const photoInput=photoEditor(person,save,readOnly,()=>select(2),()=>changedFields);
+			photoInput.box.updateSave=()=>{
+				save.hidden=!tax.hidden||!access.hidden&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
+			};
 			personal.append(photoInput.box);
 			const name=field(personal,'Nombre completo','nombre','text',person?.nombre);
 			name.required=true;
@@ -370,8 +378,7 @@
 					photoArea.append(element('h5',method.etiqueta));
 					if(!person.tieneFoto&&method.campos.includes('sinRestriccion'))photoArea.append(element('p','La primera foto asigna el acceso sin restricción horaria en Neibora. Después puedes limitarlo aquí.'));
 				}
-				photoArea.append(element('p',photoStatus(person)));
-				if(canPhoto(person))photoArea.append(button('Gestionar foto',()=>select(0)));
+				if(!access.hidden)photoArea.append(photoInput.box);
 			}
 			if(person)fiscal?.attach(details,person.id);
 			else{
@@ -379,12 +386,14 @@
 				details.append(element('p','Primero guarda a la persona para registrar su RFC. Puedes importar la CSF o la CIF.'));
 			}
 			form.append(footer);
+			select(0);
 			if(readOnly){
 				personal.querySelectorAll('input[name]').forEach(input=>input.readOnly=true);
 				save.textContent='Guardar foto';
 				sections[0].tab.focus();
 			}else name.focus();
-			if(pick)photoInput.pick();
+			if(pick==='view')photoInput.expand();
+			else if(pick)photoInput.pick();
 			form.onsubmit=event=>{
 				event.preventDefault();
 				if(save.hidden||!photoInput.ready())return;
@@ -445,14 +454,14 @@
 				box.hidden=!facial();
 				if(box.hidden)return;
 				box.append(portrait(person));
-				if(canPhoto(person))box.append(button(person.tieneFoto?'Cambiar foto':'Agregar foto',()=>{
-					edit(person.tipo,person,data.permisos.editar!==true||person.puedeEditar===false,true);
+				if(person.tieneFoto||canPhoto(person))box.append(button(person.tieneFoto?'Ver foto':'Agregar foto',()=>{
+					edit(person.tipo,person,data.permisos.editar!==true||person.puedeEditar===false,person.tieneFoto?'view':true);
 				}));
 			};
 			box.refresh();
 			return box;
 		}
-		function photoEditor(person,save,readOnly){
+		function photoEditor(person,save,readOnly,access,dirty){
 			const box=element('div','','photo-editor');
 			const file=element('input');
 			file.type='file';
@@ -461,7 +470,7 @@
 			file.setAttribute('aria-label','Fotografía JPG o PNG');
 			const consent=element('input');
 			consent.type='checkbox';
-			let jpeg='',reading=false,invalid=false;
+			let jpeg='',reading=false,invalid=false,editing=false;
 			function validate(){
 				save.disabled=busy||reading||invalid||!!jpeg&&(!consent.checked||!canPhoto(person))||readOnly&&!jpeg;
 			}
@@ -485,7 +494,7 @@
 				box.querySelector('.face-frame')?.cancel?.();
 				box.replaceChildren();
 				box.hidden=!facial();
-				if(box.hidden){validate();return;}
+				if(box.hidden){validate();box.updateSave?.();return;}
 				const tools=element('div','','photo-tools');
 				if(jpeg){
 					const preview=element('img','','face-preview');
@@ -494,10 +503,24 @@
 					box.append(preview);
 				}else box.append(portrait(person));
 				box.append(tools);
-				if(canPhoto(person)){
+				if(person?.tieneFoto){
+					const large=box.classList.contains('expanded');
+					tools.append(button(large?'Reducir':'Ver foto',()=>{box.classList.toggle('expanded');render();}));
+					if(canPhoto(person)&&!editing)tools.append(button('Modificar',()=>{editing=true;render();}));
+				}
+				if(person){
+					const go=button('Accesos',access,'photo-access');
+					go.setAttribute('aria-label','Ver accesos de la persona');
+					go.hidden=!!box.closest('.person-pane')?.querySelector('.person-rules');
+					tools.append(go);
+				}
+				if(canPhoto(person)&&(!person?.tieneFoto||editing)){
 					const choose=button(reading?'Procesando…':jpeg||person?.tieneFoto?'Cambiar foto':'Agregar foto',pick);
 					choose.disabled=reading;
 					tools.append(file,choose);
+					if(editing&&!reading)tools.append(button('Cancelar',()=>{
+						editing=invalid=consent.checked=false;jpeg='';message('');render();
+					}));
 					if(invalid)tools.append(button('Continuar sin cambiar foto',()=>{invalid=false;message('');render();}));
 					if(jpeg){
 						tools.append(button('Descartar foto',()=>{jpeg='';consent.checked=false;render();}));
@@ -509,8 +532,9 @@
 						tools.append(element('small','Foto frontal · JPG o PNG hasta 5 MB'));
 						if(!reading&&person?.puedeEliminarFoto===true&&person.tieneFoto&&facial().operaciones.includes('eliminarFoto')){
 							tools.append(button('Eliminar foto',()=>{
-								if(!facial()?.operaciones.includes('eliminarFoto')||!confirm('¿Eliminar la foto local de Neibora? Se descartarán los cambios sin guardar en esta ficha.'))return;
-								submit({accion:'eliminarFoto',id:person.id,version:person.version,confirmar:true},'Foto local eliminada.');
+								if(dirty())return message('Guarda primero los cambios de la ficha antes de eliminar la foto.',true);
+								if(!canPhoto(person)||!facial()?.operaciones.includes('eliminarFoto')||!confirm('¿Eliminar la foto y cancelar el acceso biométrico en Neibora? La baja en el lector queda pendiente de confirmación. Los demás métodos de acceso se conservan.'))return;
+								submit({accion:'eliminarFoto',id:person.id,version:person.version,confirmar:true},'Foto eliminada. Baja en el lector pendiente de confirmación.');
 							},'danger'));
 						}
 					}
@@ -520,10 +544,11 @@
 					if(person.estadoFoto==='registrada'&&!person.puedeEliminarFoto)tools.append(element('small','La baja del rostro en el lector aún no está disponible.'));
 				}
 				validate();
+				box.updateSave?.();
 			}
 			box.refresh=render;
 			render();
-			return {box,pick,ready:()=>{validate();return !save.disabled;},payload:()=>jpeg?{foto:jpeg,consentimiento:true}:{}};
+			return {box,pick,expand:()=>{box.classList.add('expanded');render();},ready:()=>{validate();return !save.disabled;},payload:()=>jpeg?{foto:jpeg,consentimiento:true}:{}};
 		}
 		function expiresAt(tag){
 			if(!tag.estadoPermisos || !tag.fechaPermisos)return null;
