@@ -81,6 +81,7 @@
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
 		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,canPhoto,
+			openMethods:person=>edit(person.tipo,person,data.permisos.editar!==true||person.puedeEditar===false,false,2),
 			openPhoto:person=>edit(person?.tipo||'ocupante',person,!!person&&(data.permisos.editar!==true||person.puedeEditar===false)),
 			fetchHome:(params,signal,payload,method)=>{
 				if(!active()||!session.id_token)throw Error('401');
@@ -140,18 +141,18 @@
 		const accessClock=new Intl.DateTimeFormat('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZone:'America/Mexico_City'});
 		function showEvents(result){
 			const tools=element('div','','tools');
-			tools.append(element('h2','Eventos de acceso'),button('Actualizar',readEvents));
+			tools.append(element('h2','Historial de accesos'),button('Actualizar',readEvents));
 			const recent=result.eventos.filter(e=>typeof e?.fecha==='string'&&Number.isFinite(Date.parse(e.fecha)))
 				.sort((a,b)=>Date.parse(b.fecha)-Date.parse(a.fecha)).slice(0,50);
 			const items=element('div','','event-list');
 			items.setAttribute('aria-live','polite');
 			events.replaceChildren(tools,items);
 			if(!recent.length){
-				items.append(element('p','Sin eventos de acceso.'));
+				items.append(element('p','Sin accesos registrados.'));
 				return;
 			}
 			const table=element('table');
-			table.setAttribute('aria-label','Eventos de acceso');
+			table.setAttribute('aria-label','Historial de accesos');
 			const headings=table.createTHead().insertRow();
 			for(const text of ['Acceso','Lugar','Fecha','Hora']){
 				const th=element('th',text);
@@ -316,6 +317,14 @@
 			};
 		}
 		let roleNames;
+  function showsOwner(person){
+   return Array.isArray(person.roles)&&'rolPadron' in person?person.roles.includes('propietario'):person.esPropietario===true;
+  }
+  function canClassifyPerson(person){
+   const rights=data.permisos;
+   return rights.clasificar===true&&person.puedeClasificar!==false&&Array.isArray(data.rolesDisponibles)&&
+    (rights.administrador===true||(!person.esPropietario&&!person.roles?.includes('propietario')));
+  }
 		function rolesOf(person) {
 			const roles=(person.roles??[person.tipo]).map(id=>id==='residente' && roleNames.ocupante?'ocupante':id);
 			return Object.keys(roleNames).filter(id=>roles.includes(id));
@@ -502,7 +511,7 @@
 			}
 			loadImpact();
 		}
-		function edit(tipo,person,readOnly=false,pick=false) {
+		function edit(tipo,person,readOnly=false,pick=false,initialTab=0) {
 			const {form,footer,save}=editor(person?person.nombre:'Agregar persona','Guardar datos');
 			const layout=element('div','','person-layout');
 			const navigation=element('nav','','person-menu');
@@ -535,8 +544,8 @@
 				return pane;
 			}
 			const personal=section('Datos personales'),roles=section('Roles'),access=section('Credenciales y dispositivos'),hoursPane=section('Horarios'),tax=section('Datos fiscales');
-			const canClassify=!person || (data.permisos.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles));
-			if(person?.esPropietario)roles.append(element('small','Propietario · Solo consulta','owner'));
+			const canClassify=!person || (canClassifyPerson(person));
+			if(person&&!roleNames.propietario&&showsOwner(person))roles.append(element('small','Propietario','owner'));
 			const choices=roleFields(roles,person?rolesOf(person):[tipo],canClassify);
 			if(readOnly&&canClassify){
 				const apply=button('Guardar roles',()=>{
@@ -605,7 +614,7 @@
 				details.append(element('p','Primero guarda a la persona para registrar su RFC. Puedes importar la CSF o la CIF.'));
 			}
 			form.append(footer);
-			select(0);
+			select(initialTab);
 			if(readOnly){
 				personal.querySelectorAll('input[name]').forEach(input=>input.readOnly=true);
 				save.textContent='Guardar foto';
@@ -974,7 +983,7 @@
 		function list(info='') {
 			const rights=data.permisos;
 			roleNames=Array.isArray(data.rolesDisponibles)
-				? Object.fromEntries(data.rolesDisponibles.filter(r=>r.id!=='propietario').map(r=>[r.id,r.id==='ocupante'?'Residente':r.nombre]))
+				? Object.fromEntries(data.rolesDisponibles.filter(r=>r.id!=='propietario'||rights.administrador===true&&rights.clasificar===true).map(r=>[r.id,r.id==='ocupante'?'Residente':r.nombre]))
 				: {residente:'Residente',contacto:'Contacto'};
 			for(const group of groups) {
 				group.replaceChildren();
@@ -984,7 +993,7 @@
 					group.append(result);
 				}
 				const tools=element('div','','tools');
-				tools.append(element('h2',group===tags?'Dispositivos':group===vehicles?'Vehículos autorizados':'Personas'));
+				tools.append(element('h2',group===tags?'Métodos de acceso':group===vehicles?'Vehículos autorizados':'Personas'));
 				if(group===trigger&&canOrder())tools.append(button('Ordenar',orderContacts,'order-contacts'));
 				if (group===vehicles && rights.vehiculos===true && Array.isArray(data.vehiculos)) tools.append(button('Agregar vehículo',()=>editVehicle(),'primary'));
 				else if (group!==tags && group!==vehicles && rights.alta===true) tools.append(button('Agregar persona',()=>edit(roleNames.ocupante?'ocupante':'residente'),'primary'));
@@ -1000,14 +1009,14 @@
 				const row=element('article','','person-row'), details=element('div');
 				const initial=rolesOf(person);
 				details.append(element('strong',person.nombre));
-				if(person.esPropietario===true)details.append(element('small','Propietario · Solo consulta','owner'));
+				if(!roleNames.propietario&&showsOwner(person))details.append(element('small','Propietario','owner'));
 				const assigned=initial.map(key=>roleNames[key]);
 				if(assigned.length)details.append(element('small',assigned.join(' · '),'assigned-roles'));
 				const contact=[person.telefono,person.correo].filter(Boolean).join(' · ');
 				if(contact)details.append(element('small',contact));
 				row.append(portraitColumn(person),details);
 				const canEdit=rights.editar===true && person.puedeEditar!==false;
-				const canClassify=rights.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles);
+				const canClassify=canClassifyPerson(person);
 				if(canEdit||canClassify||eligibleForDeparture(person)||rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto)
 					row.append(button(canEdit||canClassify?'Editar':'Ver ficha',()=>edit(person.tipo,person,!canEdit)));
 				trigger.append(row);

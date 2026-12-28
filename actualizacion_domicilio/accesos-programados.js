@@ -1,7 +1,6 @@
 // Estas reglas no son órdenes de apertura ni credenciales operativas.
-window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed,canPhoto,openPhoto}){
- const target=root.querySelector('[data-grupo="accesos"]')
- if(!target)return
+window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed,canPhoto,openPhoto,openMethods}){
+ const target=element('div','','method-feedback')
  const methods=()=>Array.isArray(current?.metodos)?current.metodos.filter(m=>
   m?.clave&&m.etiqueta&&Array.isArray(m.campos)&&Array.isArray(m.destinos)&&Array.isArray(m.operaciones)&&Array.isArray(m.puntos)):[]
  const assigned=(person,method)=>current?.accesos.some(a=>!a.independiente&&a.tipo===method.clave&&a.personaId===person.id)
@@ -25,7 +24,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  const date=value=>value.split('-').reverse().join('/')
  const today=timeZone=>new Intl.DateTimeFormat('sv-SE',{timeZone}).format(new Date())
  let viewer,current,read,modal
- const ownerOf=rule=>rule.personaId==null?'Sin persona · Domicilio':home()?.personas.find(p=>p.id===rule.personaId)?.nombre||'Persona vinculada'
+ const ownerOf=rule=>rule.personaId==null?'Domicilio':home()?.personas.find(p=>p.id===rule.personaId)?.nombre||'Persona vinculada'
  // XOver personaliza toISOString con la hora local. Las fechas del formulario son días de calendario.
  const calendarDate=d=>[String(d.getUTCFullYear()).padStart(4,'0'),String(d.getUTCMonth()+1).padStart(2,'0'),String(d.getUTCDate()).padStart(2,'0')].join('-')
  function weekdays(first,last){
@@ -122,7 +121,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   })
   const create=photo&&canPhoto(null)
   if(!people.length&&!guest&&!create)return
-  const title=photo?'Agregar rostro':method.clave==='llavero'?'Agregar llavero':'Agregar '+method.etiqueta
+  const title=method.clave==='tag'?'Programar tag':photo?'Agregar rostro':method.clave==='llavero'?'Agregar llavero':'Agregar '+method.etiqueta
   const snapshot=current
   tools.append(button(title,e=>{
    e.stopPropagation()
@@ -135,7 +134,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    header.append(element('h2',title),button('Cerrar',()=>dialog.close()))
    const who=field(content,'Asignar a','destino','select')
    who.add(new Option('Selecciona una opción',''))
-   if(guest)who.add(new Option('Sin persona · Horario propio','guest'))
+   if(guest)who.add(new Option('Domicilio · Horario propio','guest'))
    people.forEach((p,i)=>who.add(new Option(p.nombre,String(i))))
    if(create)who.add(new Option('Agregar persona','new'))
    const next=button('Continuar',event=>{
@@ -160,16 +159,16 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  function devices(host){
   const tools=host.previousElementSibling
   tools?.querySelector('.add-device')?.remove()
-  host.replaceChildren()
+  host.replaceChildren(target)
   const available=methods().filter(m=>fingerprint(m)||m.clave==='tag'&&m.campos.includes('tagId')||supported(m))
   if(!available.length){
-   host.append(element('small',current?'Sin dispositivos configurados.':'Catálogo no disponible.'))
+   if(current)host.append(element('p','Sin métodos de acceso disponibles.'))
    return false
   }
   const labels=new Map([['tag','Tags vehiculares'],['qr','QR'],['llavero','Llaveros'],['facial','Rostros'],['huella','Huellas']])
   const tabs=element('div','','device-options'),list=element('div','','device-list')
   tabs.setAttribute('role','group')
-  tabs.setAttribute('aria-label','Tipo de dispositivo')
+  tabs.setAttribute('aria-label','Método de acceso')
   host.append(tabs,list)
   const selected=available.find(m=>m.clave===selectedDevice)||available.find(m=>m.clave==='tag')||available[0]
   selectedDevice=selected.clave
@@ -182,27 +181,41 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    tab.setAttribute('aria-pressed',String(m===selected))
    tabs.append(tab)
   }
-  if(selected.clave==='tag')return true
-  addDevice(tools,selected)
-  const entries=[]
-  if(fingerprint(selected)){
-   for(const p of home().personas)entries.push([p.nombre,printState(p)])
-  }else{
-   for(const a of current.accesos.filter(a=>a.tipo===selected.clave)){
-    entries.push([[ownerOf(a),selected.campos.includes('foto')?'':a.nombre].filter(Boolean).join(' · '),
-     separate(a)?'Autorización independiente':status(a,selected)])
-   }
-   if(selected.campos.includes('foto'))for(const p of home().personas){
-    if(p.tieneFoto&&!assigned(p,selected))entries.push([p.nombre,'Foto guardada · Sin credencial personal'])
-   }
-  }
-  if(!entries.length)list.append(element('p','Sin registros.'))
-  for(const [label,state] of entries){
-   const row=element('div','','device-record')
-   row.append(element('strong',label),element('small',state))
+  const isTag=selected.clave==='tag'
+  if(!isTag||home().tags.length)addDevice(tools,selected)
+  const record=(title,state,extra,action)=>{
+   const row=element('article','','device-record'),info=element('div')
+   info.append(element('strong',title))
+   if(extra)info.append(element('small',extra))
+   row.append(info,element('small',state,'credential-state'))
+   if(action)row.append(action)
    list.append(row)
   }
-  return false
+  if(fingerprint(selected)){
+   for(const p of home().personas)record(p.nombre,printState(p))
+  }else{
+   for(const item of current.accesos.filter(a=>a.tipo===selected.clave)){
+    const person=home().personas.find(p=>p.id===item.personaId)
+    const own=item.personaId==null
+    const label=[selected.campos.includes('foto')?'':item.nombre,ownerOf(item)].filter(Boolean).join(' · ')
+    if(separate(item)){record(label,'Autorización independiente');continue}
+    const tag=selected.campos.includes('tagId')&&home().tags.find(t=>t.id===item.tagId)
+    const reference=tag?(home().permisos.administrador&&tag.numero?String(tag.numero):tag.etiqueta):selected.campos.includes('numero')?item.numero:''
+    const timing=own?summary(item):item.heredaHorario?'Horario de la persona':summary(item)
+    const info=[reference,validity(item),timing].filter(Boolean).join(' · ')
+    const state=own?(!item.activo?'Pausado':item.hasta&&item.hasta<today(selected.reglas.zonaHoraria)?'Vencido':'Programado'):status(item,selected)
+    let action
+    if(own&&current.puedeGuardar&&item.puedeEditar!==false&&options(null,item).includes(selected))
+     action=button('Editar regla',e=>{e.stopPropagation();edit(null,item,selected)})
+    else if(person)action=button('Ver ficha',()=>openMethods(person))
+    record(label,state,info,action)
+   }
+   if(selected.campos.includes('foto'))for(const p of home().personas){
+    if(p.tieneFoto&&!assigned(p,selected))record(p.nombre,'Foto guardada · Sin credencial personal','',button('Ver ficha',()=>openMethods(p)))
+   }
+  }
+  if(!list.childElementCount&&!isTag)list.append(element('p','Sin registros.'))
+  return isTag
  }
  let syncTimer,syncRead,retrying=null
  function stopTracking(){
@@ -355,34 +368,10 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   if(current.accesos.some(a=>a.personaId===person.id&&separate(a)))
    for(const pane of [host,hours])pane.append(element('small','Los puntos con autorización independiente se administran por separado.'))
  }
- function list(host,message=''){
-  const tools=element('div','','tools')
-  tools.append(element('h2','Accesos sin persona'),button('Actualizar accesos',()=>load()))
-  if(current.puedeGuardar&&options(null).length)tools.append(button('Nuevo acceso',e=>{e.stopPropagation();edit(null)},'primary'))
-  host.replaceChildren(tools)
-  if(message)host.append(element('p',message,'notice'))
-  const configured=methods().filter(m=>supported(m)&&m.destinos.includes('domicilio')&&!m.campos.includes('foto'))
-  if(!configured.length){host.append(element('p','Sin métodos programables disponibles.'));return}
-  host.append(element('small','Invitados, eventos y proveedores tienen horario propio. Las reglas se guardan en Neibora.'))
-  const items=current.accesos.filter(item=>item.personaId==null&&!separate(item)&&configured.some(m=>m.clave===item.tipo))
-  if(!items.length)host.append(element('p','Sin accesos programados.'))
-  for(const item of items){
-   const config=configured.find(m=>m.clave===item.tipo)
-   const row=element('article'),info=element('div')
-   info.append(element('strong',item.nombre+' · '+config.etiqueta))
-   const tag=config.campos.includes('tagId')&&home().tags.find(t=>t.id===item.tagId)
-   if(tag)info.append(element('small',home().permisos.administrador&&tag.numero?String(tag.numero):tag.etiqueta))
-   if(config.campos.includes('numero')&&item.numero)info.append(element('small',item.numero))
-   info.append(element('small',summary(item)))
-   row.append(info,element('small',!item.activo?'Pausado':item.hasta&&item.hasta<today(config.reglas.zonaHoraria)?'Vencido':'Programado'))
-   if(current.puedeGuardar&&item.puedeEditar!==false&&options(null,item).length)row.append(button('Editar regla',e=>{e.stopPropagation();edit(null,item)}))
-   host.append(row)
-  }
-  if(current.accesos.some(separate))host.append(element('small','Los puntos con autorización independiente se administran por separado.'))
- }
  function render(message){
   if(!current)return
-  list(target,message)
+  target.replaceChildren()
+  if(message&&!viewer?.host.isConnected)target.append(element('p',message,'notice'))
   renderPerson(message)
  }
  async function load(message='',scheduleOwner=null){
@@ -696,7 +685,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    rules=method.reglas
    const assigned=first?(item?.personaId??person?.id??''):assignee.value
    assignee.replaceChildren()
-   if(!person&&method.destinos.includes('domicilio'))assignee.add(new Option('Domicilio · Sin persona',''))
+   if(!person&&method.destinos.includes('domicilio'))assignee.add(new Option('Domicilio',''))
    if(personal)assignee.add(new Option(person.nombre,person.id))
    assignee.value=assigned
    if(!personal)name.maxLength=rules.nombreMax
@@ -818,6 +807,6 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   document.body.append(dialog)
   dialog.showModal()
  }
- root.querySelector('[data-tab="accesos"]').addEventListener('click',()=>load(),{signal})
+ root.querySelector('[data-tab="tags"]')?.addEventListener('click',()=>load(),{signal})
  return {reset,attach,load,methods,assigned,devices}
 }
