@@ -1,0 +1,33 @@
+.report-loading { min-height: 55vh; display: grid; place-items: center; color: #64748b; }
+#shell.resultados-shell > nav.navbar .navbar-collapse > span { display: flex; position: absolute; top: 12px; right: 20px; min-height: 40px; min-width: 84px; }
+.resultados-menu-actions { display: flex; align-items: center; gap: 4px; }
+.resultados-icon-button.btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; color: #005a4f; background: transparent; cursor: pointer; }
+.resultados-icon-button.btn:hover { background: #edf5f3; }
+.resultados-icon-button.btn:focus-visible { outline: 2px solid #005a4f; outline-offset: 2px; }
+.resultados-icon-button svg { pointer-events: none; }
+#shell.resultados-shell > .portal-shell-header { padding: 0 120px; }
+#shell.resultados-shell > nav.controls { position: relative; top: auto; z-index: 1021; flex-shrink: 0; }
+#shell.resultados-shell > main { width: 100%; }
+#shell.resultados-shell > .sidebar { --margin-top-sitemap: 64px; --padding-top-sitemap: 16px; --margin-bottom: 0px; height: calc(100% - var(--margin-top-sitemap)); max-width: min(360px, 100vw); }
+#shell.resultados-shell .sidebar-link { color: #fff; }
+#shell.resultados-shell .sidebar summary { cursor: pointer; padding: 10px 16px; color: #fff; }
+#shell.resultados-shell > nav.navbar .menu_toggle { cursor: pointer; color: #005a4f; }
+.dark #shell.resultados-shell > .portal-shell-header { background: #0f172a; border-color: #334155; }
+.dark #shell.resultados-shell > .portal-shell-header h1, .dark #shell.resultados-shell .resultados-icon-button, .dark #shell.resultados-shell > nav.navbar .menu_toggle { color: #a7f3d0; }
+.dark #shell.resultados-shell .resultados-icon-button:hover { background: #1e293b; }
+@media (max-width: 640px) {
+ #shell.resultados-shell > .portal-shell-header { height: 112px; padding: 64px 16px 12px; align-items: flex-end; }
+ #shell.resultados-shell > .portal-shell-header .portal-shell-brand { top: 12px; }
+ #shell.resultados-shell > nav.navbar { min-height: 112px; }
+ #shell.resultados-shell > nav.navbar .navbar-collapse > span { right: 16px; }
+ #shell.resultados-shell > nav.navbar .menu_toggle { align-self: flex-start; }
+ #shell.resultados-shell > .sidebar { --margin-top-sitemap: 112px; }
+}
+@media print {
+ .no-print, #shell.resultados-shell > .portal-shell-header, #shell.resultados-shell > nav, #shell.resultados-shell > .sidebar { display: none !important; }
+ body { overflow: visible !important; }
+ #shell.resultados-shell { display: block; height: auto !important; }
+ #shell.resultados-shell > main { width: auto; overflow: visible; }
+}
+#shell.resultados-shell > nav.navbar .navbar-collapse { visibility: visible; }
+#shell.resultados-shell > .sidebar { z-index: 1022; }
