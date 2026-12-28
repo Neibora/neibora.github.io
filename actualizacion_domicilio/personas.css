@@ -198,6 +198,23 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .home-panel .photo-editor.expanded:not([hidden]){flex-direction:column;align-items:stretch}
 .home-panel .photo-editor.expanded :is(.face-frame,.face-preview){align-self:center;width:min(100%,340px);height:280px;border-radius:10px}
 .home-panel .photo-editor.expanded :is(.face-frame img,.face-preview){max-height:280px;object-fit:contain}
+.home-panel .inherited-hours,.home-panel .schedule-summary{background:#edf7f4;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.home-panel .inherited-hours{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:center;margin:0 0 16px}
+.home-panel .inherited-hours button{grid-column:2;grid-row:1/3}
+.home-panel .inherited-hours small{grid-column:1}
+.home-panel .person-rules .tools{margin:10px 0}
+.home-panel .person-rules .tools h5{margin:0}
+.home-panel .credential-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.home-panel .credential-row button,.home-panel .inherited-hours button{font-size:13px;padding:7px 10px}
+.home-panel .schedule-credential{padding:10px 0;border-top:1px solid #dce9e6;overflow-wrap:anywhere}
+.home-panel .facial-credential:not(:empty){margin-top:14px}
+.home-panel .facial-credential .photo-editor{margin-top:8px}
+@media(max-width:520px){
+ .home-panel .person-menu button:nth-child(3){grid-column:1/-1}
+ .home-panel .inherited-hours{grid-template-columns:1fr}
+ .home-panel .inherited-hours button{grid-column:1;grid-row:auto;justify-self:start}
+ .home-panel .credential-actions{justify-content:flex-start}
+}
 .home-panel .photo-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .home-panel .photo-tools :is(label,small){flex-basis:100%;font-size:13px;margin:0;line-height:1.45}
 .home-panel .photo-tools input[type=file][hidden]{display:none}
@@ -207,3 +224,9 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
  .home-panel .person-row .home-roles{flex-basis:100%}
  .home-panel .portrait-column:not([hidden]){flex-basis:94px}
 }
+
+.device-options,.device-record{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
+.device-options{margin:0 0 1rem}
+.device-options button[aria-pressed=true]{background:#00594f;color:white;border-color:#00594f}
+.device-record{justify-content:space-between;padding:.8rem 0;border-bottom:1px solid #dce9e7}
+.other-device .device-catalog ~ *{display:none!important}
