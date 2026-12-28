@@ -97,38 +97,7 @@
 					if (rows.some(row=>!row.id) || new Set(rows.map(row=>String(row.id))).size!==rows.length) throw Error();
 				}
 		}
-		let tagTimer,tagRead;
-		function stopRefresh(){
-			clearTimeout(tagTimer);
-			tagRead?.abort();
-		}
-		controller.signal.addEventListener('abort',stopRefresh,{once:true});
-		async function refreshTags(snapshot,attempt){
-			if(!active()||snapshot!==data||busy)return;
-			const read=tagRead=new AbortController();
-			try {
-				const result=await request(null,read.signal);
-				if(!active()||read.signal.aborted||snapshot!==data||busy)return;
-				validate(result);
-				data.tags=result.tags;
-				data.permisos.tags=result.permisos.tags;
-				data.estadoTagsPendiente=result.estadoTagsPendiente;
-				tags.querySelectorAll('article,.tag-state').forEach(n=>n.remove());
-				renderTags(attempt);
-			} catch(error){
-				if(read.signal.aborted||!active()||snapshot!==data)return;
-				if(error.message.startsWith('Tu cuenta')){
-					dialog.close();
-					data=null;
-					for(const group of groups)group.replaceChildren(element('p',error.message,'notice error'));
-					return;
-				}
-				const note=tags.querySelector('.tag-state');
-				if(note)note.textContent='No se pudo actualizar el estado. Pulsa Actualizar para reintentar.';
-			}
-		}
 		async function load(info='',keep=false) {
-			stopRefresh();
 			if (dialog.open) dialog.close();
 			if(!keep)for (const group of groups) group.replaceChildren(element('p','Consultando la vivienda…'));
 			const read=new AbortController();
@@ -143,7 +112,6 @@
 				if (!active()) return;
 				if(keep && data && !error.message.startsWith('Tu cuenta')){
 					data.tags=data.tags.map(t=>({...t,habilitado:null,puedeCambiar:false,mensaje:''}));
-					data.estadoTagsPendiente=false;
 					list(read.signal.aborted?'Consulta cancelada.':'No se pudo actualizar. Los estados de acceso quedaron sin confirmar.');
 					return;
 				}
@@ -153,7 +121,6 @@
 		}
 		async function submit(payload,success) {
 			if (busy || !active()) return;
-			stopRefresh();
 			busy=true;
 			dialog.querySelectorAll('button,input,select').forEach(node=>node.disabled=true);
 			message('Esperando confirmación…');
@@ -407,23 +374,30 @@
 				if (rights.vehiculos===true) row.append(button('Editar vehículo',()=>editVehicle(vehicle)));
 				vehicles.append(row);
 			}
-			renderTags(0);
+			renderTags();
 		}
-		function renderTags(attempt){
+		function renderTags(){
 			const rights=data.permisos;
-			if(data.estadoTagsPendiente===true){
-				const again=attempt<2;
-				const state=element('p',again?'Consultando el estado de los tags…':'El panel sigue sin responder. Pulsa Actualizar para reintentar.','tag-state');
-				state.setAttribute('role','status');
-				tags.append(state);
-				if(again)tagTimer=setTimeout(refreshTags,2500,data,attempt+1);
+			const syncDate=value=>{
+				const match=/^(\d{4})-(\d{2})-(\d{2})/.exec(value||'');
+				return match?[match[3],match[2],match[1]].join('/'):null;
+			};
+			const dates=new Set(data.tags.map(t=>syncDate(t.fechaSincronizacion||data.fechaSincronizacion)));
+			const common=dates.size===1?[...dates][0]:null;
+			const incomplete=data.tags.some(t=>(t.estadoSincronizado??data.estadoSincronizado)==='incompleto');
+			if(data.tags.length){
+				const caption=(incomplete?'Sincronización incompleta':'Última sincronización del servidor')+(common?' · '+common:'');
+				tags.append(element('p',caption+(incomplete?'. La asignación al domicilio no confirma la autorización de acceso.':''),incomplete?'notice':'role-counts'));
 			}
 			if (!data.tags.length) tags.append(element('p','No hay tags vinculados a esta vivienda.','tag-state'));
 			for (const tag of data.tags) {
 				const row=element('article'), details=element('div');
-				const known=typeof tag.habilitado==='boolean' && !tag.pendiente;
-				details.append(element('strong',tag.etiqueta),element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin confirmación del controlador'));
-				if(tag.mensaje && !data.estadoTagsPendiente) details.append(element('small',tag.mensaje));
+				const partial=(tag.estadoSincronizado??data.estadoSincronizado)==='incompleto';
+				const known=!partial && typeof tag.habilitado==='boolean' && !tag.pendiente && data.estadoTagsPendiente!==true;
+				details.append(element('strong',tag.etiqueta),element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
+				const date=syncDate(tag.fechaSincronizacion||data.fechaSincronizacion);
+				if(!common && date)details.append(element('small','Sincronización · '+date));
+				if(tag.mensaje && data.estadoTagsPendiente!==true && !partial) details.append(element('small',tag.mensaje));
 				row.append(details);
 				if (known && rights.tags===true && tag.puedeCambiar===true) row.append(button(tag.habilitado?'Deshabilitar':'Habilitar',()=>changeTag(tag),tag.habilitado?'danger':'primary'));
 				tags.append(row);
