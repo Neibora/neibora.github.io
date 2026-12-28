@@ -41,17 +41,21 @@
 		document.getElementById('account-content')?.replaceChildren();
 		location.reload();
 	});
-	window.addEventListener('login', () => location.reload());
+	window.addEventListener('login', () => { if (!uid) location.reload(); });
+	window.addEventListener('portal-session-ready', mount);
 	let current;
-	function mount() {
+	async function mount() {
 		const container = document.getElementById('account-content');
 		if (container && container !== current) {
+			const suspended = uid && xo.session.status !== 'authorized';
+			if (suspended && !window.portalUidLogin) return;
 			current = container;
+			if (suspended && (!await window.portalUidLogin.checkSession() || !container.isConnected || current !== container)) return;
 			const template = document.getElementById('account-template');
 			const fragment = template.content.cloneNode(true);
 			fragment.querySelector('#account-status').append(portalSpinner(template.dataset.loadingMessage));
 			container.replaceChildren(fragment);
-			loadAccount(container.querySelector('#account-host'));
+			loadAccount(container.querySelector('#account-host'), suspended);
 		}
 	}
 	new MutationObserver(mount).observe(document.body, {childList:true, subtree:true});
@@ -193,7 +197,7 @@
 		};
 	}
 
-	function loadAccount(host) {
+	function loadAccount(host, resumed) {
 		const status = document.getElementById('account-status');
 		const picker = document.getElementById('lotePicker');
 		const sourceState = document.getElementById('accountSourceState');
@@ -561,7 +565,8 @@
 			await xover.ready;
 			if (xo.session.status !== 'authorized') return null;
 			const store = xover.stores.seed;
-			await store.ready;
+			if (resumed) await store.fetch({cache:'no-store'});
+			else await store.ready;
 			return store.document;
 		}
 

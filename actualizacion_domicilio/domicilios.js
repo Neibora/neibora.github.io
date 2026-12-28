@@ -232,18 +232,21 @@
   }
  }
  function compartida(target){
-  target.textContent=xo.session.status==='authorized'?'Este domicilio no está disponible para tu cuenta.':'Inicia sesión en el portal para consultar tus domicilios.'
+  target.textContent=xo.session.status==='authorized'?'Este domicilio no está disponible para tu cuenta.':''
  }
- function actualizar(){
+ async function actualizar(){
   const target=document.getElementById('mis-viviendas')
   if(!target)return
   const route=location.href+'|'+xo.session.status+'|'+(xo.session.user_login||'')
   if(target.dataset.route===route && !target.querySelector('[data-inicial]'))return
   target.dataset.route=route
-  if(xover.session.status!=='authorized'){
-   window.portalUidLogin?.checkSession()
-   target.textContent='Inicia sesión en el portal para consultar tus domicilios.'
-   return
+  if(xover.session.status!=='authorized'||xo.session.user_login==='guest'){
+   target.replaceChildren()
+   if(!window.portalUidLogin?.hasUid())return
+   const destination=location.href
+   if(!await window.portalUidLogin.checkSession()||!target.isConnected||destination!==location.href)return
+   if(target.dataset.route!==route)return
+   target.dataset.route=location.href+'|'+xo.session.status+'|'+xo.session.user_login
   }
   mostrarDirectorio(target)
  }
@@ -343,6 +346,12 @@
  }).observe(document.documentElement,{childList:true,subtree:true})
  window.addEventListener('pageshow',e=>{if(e.persisted)actualizar()})
  window.addEventListener('hashchange',()=>{setTimeout(actualizar,0)})
+ window.addEventListener('portal-session-ready',()=>{
+  const target=document.getElementById('mis-viviendas')
+  if(!target || xo.session.status==='authorized')return
+  delete target.dataset.route
+  actualizar()
+ })
  window.addEventListener('login',actualizar)
  window.addEventListener('logout',()=>{
   limpiarShell()
@@ -352,7 +361,7 @@
   const target=document.getElementById('mis-viviendas')
   if(target){
    delete target.dataset.route
-   target.textContent='Inicia sesión en el portal para consultar tus domicilios.'
+   target.replaceChildren()
   }
  })
  window.addEventListener('beforeChange::#session:status',()=>setTimeout(actualizar,0))

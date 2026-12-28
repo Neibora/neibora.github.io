@@ -1,4 +1,4 @@
-async function openPortalLogin(button, automatic = false) {
+async function openPortalLogin(button) {
     const menu = button?.closest('details');
     if (menu) menu.open = false;
     let dialog = document.querySelector('dialog.portal-login-dialog');
@@ -9,7 +9,9 @@ async function openPortalLogin(button, automatic = false) {
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'portal-login-close';
-    close.textContent = automatic ? 'Suspender' : 'Cerrar';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Cerrar');
+    close.style.fontSize = '1.25rem';
     close.onclick = () => dialog.close();
     const content = document.createElement('section');
     dialog.append(close, content);
@@ -45,34 +47,39 @@ xover.listener.on('login', function () {
     if (xover.session.status === 'authorized') document.querySelector('dialog.portal-login-dialog')?.close();
 });
 
-// Los enlaces de vivienda conservan la ruta mientras el usuario inicia sesión.
+// Una espera compartida por enlace. XOver reanuda las solicitudes HTTP 401
+// por su cuenta. Aquí se suspenden las consultas que aún no han empezado.
 if (!window.portalUidLogin) {
-    let lastRoute, prompted = false;
+    let pending;
     function hasUid() {
         const params = new URLSearchParams(location.search);
-        const hash = location.hash.slice(1);
         return ['@uid','uid','uuid'].some(key => params.get(key)?.trim()) ||
-            /^(?:\d+|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(hash);
+            /^#(?:\d+|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(location.hash);
     }
+    const authorized = () => xo.session.status === 'authorized' &&
+        !!xo.session.user_login && xo.session.user_login !== 'guest';
     function checkSession() {
-        if (lastRoute !== location.href) {
-            lastRoute = location.href;
-            prompted = false;
+        if (pending && (pending.route !== location.href || authorized())) {
+            const previous = pending;
+            pending = null;
+            previous.resume(previous.route === location.href && authorized());
         }
-        if (xo.session.status === 'authorized' && xo.session.user_login && xo.session.user_login !== 'guest') {
-            prompted = false;
-            return;
+        if (authorized()) return true;
+        if (!hasUid()) return false;
+        if (!pending) pending = xover.ensureSuspense({route:location.href});
+        const waiting = pending.suspense;
+        if (!pending.prompted && xo.session.status !== 'authorizing' && document.body) {
+            pending.prompted = true;
+            openPortalLogin();
         }
-        if (prompted || !hasUid() || xo.session.status === 'authorizing' || !document.body) return;
-        prompted = true;
-        openPortalLogin(null, true);
+        return waiting;
     }
     function expired() {
         if (!hasUid() || xo.session.status === 'authorizing') return;
         if (xo.session.status === 'authorized') xo.session.status = 'unauthorized';
         setTimeout(checkSession, 0);
     }
-    window.portalUidLogin = { checkSession, expired };
+    window.portalUidLogin = { checkSession, expired, hasUid, get waiting() { return !!pending; } };
     for (const event of ['pageshow','hashchange','popstate','logout','login','beforeChange::#session:status']) {
         window.addEventListener(event, () => setTimeout(checkSession, 0));
     }
@@ -80,5 +87,8 @@ if (!window.portalUidLogin) {
         if (request?.settings?.authentication === '#login' &&
             request.url?.origin === xo.URL(xo.manifest.server.login).origin) expired();
     });
-    Promise.resolve(xo.ready).then(checkSession);
+    Promise.resolve(xo.ready).then(() => {
+        checkSession();
+        window.dispatchEvent(new Event('portal-session-ready'));
+    });
 }

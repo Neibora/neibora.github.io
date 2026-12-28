@@ -14115,17 +14115,17 @@ xover.ensureSuspense = function (target) {
 		},
 		resume: {
 			value(value) {
-				let promise = pending;
+				const promise = pending, settle = resolve;
 				pending = resolve = reject = undefined;
-				resolve?.(value);
+				settle?.(value);
 				return promise;
 			}, configurable: true
 		},
 		reject: {
 			value(reason) {
-				let promise = pending;
+				const promise = pending, settle = reject;
 				pending = resolve = reject = undefined;
-				reject?.(reason);
+				settle?.(reason);
 				return promise;
 			}, configurable: true
 		}

@@ -24,7 +24,7 @@ body{margin:0;background:#f4f8f7;font:16px/1.5 Inter,system-ui;color:#17332f}
 #solicitud-publica:not([hidden]){display:grid;gap:12px}#solicitud-publica input,#solicitud-publica select{display:block;box-sizing:border-box;width:100%;font:inherit;padding:9px;border-radius:8px;border:1px solid #b7c9c6}</style>
 <div class="dc">
 <xsl:choose>
- <xsl:when test="@entrada='publica'"><section id="mis-viviendas" aria-live="polite"><p data-inicial="1">Inicia sesión en el portal para consultar tus domicilios.</p></section></xsl:when>
+ <xsl:when test="@entrada='publica'"><section id="mis-viviendas" aria-live="polite"><p data-inicial="1"></p></section></xsl:when>
  <xsl:otherwise><xsl:apply-templates select="." mode="lista"/></xsl:otherwise>
 </xsl:choose>
 </div></div>
