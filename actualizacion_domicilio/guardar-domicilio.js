@@ -220,13 +220,21 @@
    try{
     // Tras recibir el acuse, un reintento del mismo borrador solo repite la lectura.
     if(!pending.confirmedVersion){
-     const ack=await send(serialize(uuid,pending))
-     if(!ack||ack.ok!==true||ack.verificado!==true||neiboraUid(ack)!==uuid||!ack.domicilio?.version)throw Error()
-     pending.confirmedVersion=ack.domicilio.version
+     try{
+      const ack=await send(serialize(uuid,pending))
+      if(!ack||ack.ok!==true||ack.verificado!==true||neiboraUid(ack)!==uuid||!ack.domicilio?.version)throw Error()
+      pending.confirmedVersion=ack.domicilio.version
+     }catch(error){
+      // Si venció el POST, comprobar el estado una sola vez sin repetir la escritura.
+      if(!timedOut||cancelled||!live())throw error
+     }
     }
+    const caption=loader.querySelector('.loader-message')
+    if(caption)caption.textContent='Verificando cambios…'
     const fresh=await send()
     const saved=address(fresh)
-    if(!saved||pending.confirmedVersion!==saved.version||fresh.ok!==true||neiboraUid(fresh)!==uuid||!same(saved,draft))throw Error()
+    if(!saved||fresh.ok!==true||neiboraUid(fresh)!==uuid||!same(saved,draft))throw Error()
+    if(pending.confirmedVersion?saved.version!==pending.confirmedVersion:saved.version===baseline.version)throw Error()
     apply(saved)
     pending=null
     note.textContent='Cambios guardados.'
@@ -238,7 +246,10 @@
     if(status===401){window.portalUidLogin?.expired();return}
     // XOver ya presenta los errores HTTP con mensaje en el evento failure.
     if(status&&error.json?.message&&!xo.statusCodes.ignored.includes(status))return
-    const message=timedOut?'Se agotó el tiempo de espera. Comprueba si se guardaron los cambios.':
+    const message=timedOut?(pending.confirmedVersion?
+      'Se agotó el tiempo de la consulta. Pulsa Guardar para verificar sin reenviar los cambios.':
+      'Se agotó el tiempo de espera y no se pudieron verificar los cambios. Se conserva tu edición.'):
+
      status===409?'La versión cambió. Actualiza el domicilio antes de guardar.':
      status===403?'No tienes permiso para guardar este domicilio.':
      status===400||status===422?'Revisa los datos del domicilio.':
