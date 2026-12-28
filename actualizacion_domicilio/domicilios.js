@@ -66,7 +66,7 @@
    currentRead.request=request
   }
   if(searchParams.get('FROM')!=='Platform.Domicilios')return
-  const criterio=buscar()
+  const criterio=directorio?.filtro
   if(criterio)searchParams.set('@buscar',criterio)
   else searchParams.delete('@buscar')
  })
@@ -186,24 +186,38 @@
   try{
    const store=xover.stores['#domicilios']
    const criterio=buscar().toLowerCase()
-   // Una respuesta acotada nunca sustituye al directorio completo al volver.
-   const resolverAlias=criterio && !clave() && directorio?.criterio==='' &&
-    ![...store.document.querySelectorAll('Domicilio')].some(item=>enCoto(item,criterio))
-   let carga
-   if(!await readStore(lista,()=>mostrarDirectorio(target),()=>{
-    if(!directorio || resolverAlias || (directorio.criterio && directorio.criterio!==criterio)){
-     directorio={criterio,ready:store.fetch({cache:'no-store'})}
+   const cuenta=xo.session.user_login
+   const vigente=()=>lista.isConnected && xo.session.status==='authorized' && xo.session.user_login===cuenta
+   let carga,consulta,filtrado=false
+   if(!await readStore(lista,()=>mostrarDirectorio(target),async()=>{
+    // La ruta selecciona una ficha dentro del directorio autorizado de la sesión.
+    if(!directorio || directorio.cuenta!==cuenta){
+     directorio={cuenta,filtro:'',items:[]}
+     directorio.ready=store.fetch({cache:'no-store'}).then(()=>store.document.cloneNode(true))
     }
     carga=directorio
-    return carga.ready
+    const completo=await carga.ready
+    if(!vigente()||carga!==directorio||currentRead?.cancelled)return
+    const items=[...completo.querySelectorAll('Domicilios > Domicilio')]
+    carga.items=items
+    const incompleto=Number(completo.documentElement.getAttribute('total'))>items.length
+    const falta=criterio&&!items.some(item=>clave()?deDomicilio(item)===criterio:enCoto(item,criterio))
+    if(completo.documentElement.localName==='Domicilios'&&criterio&&(incompleto||(!clave()&&falta))){
+     carga.filtro=criterio
+     try{
+      await store.fetch({cache:'no-store'})
+      consulta=store.document.cloneNode(true)
+      filtrado=true
+      carga.items=items.concat([...consulta.querySelectorAll('Domicilios > Domicilio')])
+     }finally{carga.filtro=''}
+    }else consulta=completo
    }))return
-   if(carga!==directorio)return
-   if(!lista.isConnected || xo.session.status!=='authorized')return
-   const root=store.document.documentElement
+   if(!vigente()||carga!==directorio||!consulta)return
+   const root=consulta.documentElement
    if(root.localName!=='Domicilios' && !vistas[root.localName])throw Error()
    if(root.localName==='Domicilios' && leerUID() && ![...root.querySelectorAll('Domicilio')].some(item=>deDomicilio(item)===clave()))return compartida(target)
-   const doc=root.localName==='Domicilios'?await elegir(root,!!carga.criterio):store.document
-   if(!lista.isConnected || xo.session.status!=='authorized')return
+   const doc=root.localName==='Domicilios'?await elegir(root,filtrado):consulta
+   if(!vigente()||carga!==directorio)return
    const href=vistas[doc.documentElement.localName]
    const key='#vista-domicilios'
    xover.stores[key]=doc
@@ -223,7 +237,7 @@
  function actualizar(){
   const target=document.getElementById('mis-viviendas')
   if(!target)return
-  const route=location.href+'|'+xo.session.status
+  const route=location.href+'|'+xo.session.status+'|'+(xo.session.user_login||'')
   if(target.dataset.route===route && !target.querySelector('[data-inicial]'))return
   target.dataset.route=route
   if(xover.session.status!=='authorized'){
@@ -280,7 +294,7 @@
  function mostrarShell(){
   const main=document.querySelector('#shell > main')
   const ficha=main?.querySelector('#mis-viviendas .detalle-domicilio[data-uid]')
-  if(!ficha || xo.session.status!=='authorized'){
+  if(!ficha || xo.session.status!=='authorized'||!directorio||directorio.cuenta!==xo.session.user_login){
    limpiarShell()
    return
   }
@@ -293,7 +307,7 @@
   nav.setAttribute('aria-label','Mis domicilios')
   const selector=document.createElement('select')
   selector.setAttribute('aria-label','Seleccionar domicilio')
-  const items=[...xover.stores['#domicilios'].document.querySelectorAll('Domicilios > Domicilio')]
+  const items=[...directorio.items]
   const nombre=item=>{
    const titulo=item.getAttribute('nombre')||[item.getAttribute('calle'),item.getAttribute('numero')].filter(Boolean).join(' ')
    const coto=item.getAttribute('coto')||''
@@ -301,15 +315,14 @@
   }
   const orden=new Intl.Collator('es',{numeric:true})
   const base='/actualizacion_domicilio/'
+  const vistos=new Set()
   for(const item of items.sort((a,b)=>orden.compare(nombre(a),nombre(b)))){
    const uid=deDomicilio(item)
-   if(!uid)continue
+   if(!uid||vistos.has(uid))continue
+   vistos.add(uid)
    selector.add(new Option(nombre(item),base+'#'+encodeURIComponent(uid),false,uid===ficha.dataset.uid))
   }
-  if(!items.some(item=>deDomicilio(item)===ficha.dataset.uid)){
-   selector.add(new Option(ficha.dataset.nombre,location.href,false,true))
-  }
-  selector.add(new Option('Ver todos mis domicilios',base+'#'))
+  if(!vistos.has(ficha.dataset.uid))return
   selector.onchange=()=>location.assign(selector.value)
   nav.append(selector)
   main.before(nav)
