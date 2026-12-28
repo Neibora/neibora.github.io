@@ -1,5 +1,5 @@
 // Los archivos pertenecen a la ficha autorizada. Nunca se crean enlaces públicos.
-window.homeFiscal = function({root,uuid,active,signal,fetchHome,element,button,field}){
+window.homeFiscal = function({root,uuid,active,signal,fetchHome,element,button,field,canOpenFiscal,openFiscal}){
  const target=root.querySelector('[data-grupo="fiscal"]')
  if(!target)return
  const action=button('Facturas',openFiles,'invoice-button')
@@ -230,17 +230,35 @@ window.homeFiscal = function({root,uuid,active,signal,fetchHome,element,button,f
  function render(data){
   current=data
   const tools=element('div','','tools')
-  tools.append(element('h2','Datos fiscales'),button('Actualizar datos fiscales',load))
+  const actions=element('div','','credential-actions')
+  actions.append(button('Actualizar',load))
+  tools.append(element('h2','Datos fiscales'),actions)
   target.replaceChildren(tools)
   if(data.personas?.length){
    const label=element('label','Persona')
    const select=element('select')
    const info=element('div','','fiscal-detail')
+   const notice=element('p','','notice error')
+   notice.setAttribute('role','alert')
+   notice.hidden=true
+   const open=button('Abrir ficha fiscal',()=>{
+    if(!active()||current!==data)return
+    if(!openFiscal(select.value)){
+     notice.textContent='No se pudo abrir la ficha de esta persona. Actualiza los datos o revisa tus permisos.'
+     notice.hidden=false
+    }
+   },'primary')
+   actions.append(open)
    for(const p of data.personas)select.add(new Option(p.nombre,String(p.id)))
    if(data.personas.some(p=>String(p.id)===selected))select.value=selected
-   select.onchange=()=>{selected=select.value;showPerson(info,selected)}
+   select.onchange=()=>{
+    notice.hidden=true
+    selected=select.value
+    open.hidden=!canOpenFiscal?.(selected)
+    showPerson(info,selected)
+   }
    label.append(select)
-   target.append(label,info)
+   target.append(label,notice,info)
    select.onchange()
   }else target.append(element('p','No hay personas con información fiscal disponible para esta cuenta.'))
   if(data.puedeGuardar)target.append(element('small','Cada persona tiene un solo RFC. Para registrar otro, agrega a la persona en la sección Personas.'))

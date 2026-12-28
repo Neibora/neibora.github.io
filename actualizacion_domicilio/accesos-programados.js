@@ -1,5 +1,5 @@
 // Estas reglas no son órdenes de apertura ni credenciales operativas.
-window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed,canPhoto,openPhoto,openMethods}){
+window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed,refreshWarnings,locked,canPhoto,openPhoto,openMethods}){
  const target=element('div','','method-feedback')
  const methods=()=>Array.isArray(current?.metodos)?current.metodos.filter(m=>
   m?.clave&&m.etiqueta&&Array.isArray(m.campos)&&Array.isArray(m.destinos)&&Array.isArray(m.operaciones)&&Array.isArray(m.puntos)):[]
@@ -73,7 +73,6 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  }
  function reset(){
   stopTracking()
-  retrying=null
   read?.abort()
   read=null
   current=null
@@ -88,7 +87,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  const personalItems=person=>current.accesos.filter(item=>item.personaId===person.id&&!separate(item))
  const supportedForPerson=m=>supported(m)&&m.destinos.includes('persona')
  function summary(rule){
-  if(rule?.conflicto)return 'Los horarios anteriores difieren. Se conservan hasta que administración resuelva el conflicto.'
+  if(rule?.conflicto)return 'Horarios en conflicto'
   if(rule?.sinRestriccion===true)return 'Sin restricción horaria'
   if(!rule?.desde||!rule?.hasta||!rule.horarios?.length)return 'Horario no disponible'
   return (rule.horarios.every(h=>h.desde&&h.hasta)?'':period(rule.desde,rule.hasta)+' · ')+describe(rule.horarios)
@@ -105,9 +104,10 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   return item.vigenteAhora===true?'Vigente ahora':item.vigenteAhora===false?'Fuera de horario':'Activa'
  }
  const fingerprint=m=>m.clave==='huella'&&m.destinos.includes('persona')&&m.operaciones.includes('consultar')
+ const registeredPrint=person=>Array.isArray(current.huellas)?current.huellas.find(h=>h.personaId===person.id)?.registrada:undefined
  function printState(person){
-  const record=Array.isArray(current.huellas)&&current.huellas.find(h=>h.personaId===person.id)
-  return record?.registrada===true?'Registrada':record?.registrada===false?'Sin registro':'Sin datos'
+  const registered=registeredPrint(person)
+  return registered===true?'Registrada':registered===false?'Sin registro':'Sin datos'
  }
  let selectedDevice
  function addDevice(tools,method){
@@ -117,7 +117,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const people=home().personas.filter(p=>{
    if(photo)return canPhoto(p)&&!p.tieneFoto
    const rule=personHours(p)
-   return current.puedeGuardar===true&&rule&&!rule.conflicto&&options(p).includes(method)
+   return !locked(p,"credenciales")&&current.puedeGuardar===true&&rule&&!rule.conflicto&&options(p).includes(method)
   })
   const create=photo&&canPhoto(null)
   if(!people.length&&!guest&&!create)return
@@ -165,7 +165,14 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(current)host.append(element('p','Sin métodos de acceso disponibles.'))
    return false
   }
-  const labels=new Map([['tag','Tags vehiculares'],['qr','QR'],['llavero','Llaveros'],['facial','Rostros'],['huella','Huellas']])
+  const labels=new Map([['tag',['Tag vehicular','Tags vehiculares']],['llavero',['Llavero','Llaveros']],['facial',['Rostro','Rostros']],['huella',['Huella','Huellas']],['qr',['QR','QR']]])
+  const {personas,tags}=home()
+  const records=new Map()
+  for(const m of available){
+   const items=current.accesos.filter(a=>a.tipo===m.clave)
+   const photos=m.campos.includes('foto')?personas.filter(p=>p.tieneFoto&&!assigned(p,m)):[]
+   records.set(m,{items,photos})
+  }
   const tabs=element('div','','device-options'),list=element('div','','device-list')
   tabs.setAttribute('role','group')
   tabs.setAttribute('aria-label','Método de acceso')
@@ -173,7 +180,12 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const selected=available.find(m=>m.clave===selectedDevice)||available.find(m=>m.clave==='tag')||available[0]
   selectedDevice=selected.clave
   for(const m of available){
-   const tab=button(labels.get(m.clave)||m.etiqueta,()=>{
+   const {items,photos}=records.get(m)
+   let count=items.length+photos.length
+   if(m.clave==='tag')count=tags.length
+   if(fingerprint(m))count=Array.isArray(current.huellas)?personas.filter(p=>registeredPrint(p)===true).length:null
+   const label=labels.get(m.clave)?.[count===1?0:1]||m.etiqueta
+   const tab=button(count===null?label:count+' '+label,()=>{
     selectedDevice=m.clave
     changed()
     host.querySelector('[aria-pressed=true]')?.focus()
@@ -194,7 +206,8 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   if(fingerprint(selected)){
    for(const p of home().personas)record(p.nombre,printState(p))
   }else{
-   for(const item of current.accesos.filter(a=>a.tipo===selected.clave)){
+   const {items,photos}=records.get(selected)
+   for(const item of items){
     const person=home().personas.find(p=>p.id===item.personaId)
     const own=item.personaId==null
     const label=[selected.campos.includes('foto')?'':item.nombre,ownerOf(item)].filter(Boolean).join(' · ')
@@ -210,55 +223,33 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     else if(person)action=button('Ver ficha',()=>openMethods(person))
     record(label,state,info,action)
    }
-   if(selected.campos.includes('foto'))for(const p of home().personas){
-    if(p.tieneFoto&&!assigned(p,selected))record(p.nombre,'Foto guardada · Sin credencial personal','',button('Ver ficha',()=>openMethods(p)))
-   }
+   for(const p of photos)record(p.nombre,'Foto guardada · Sin credencial personal','',button('Ver ficha',()=>openMethods(p)))
   }
   if(!list.childElementCount&&!isTag)list.append(element('p','Sin registros.'))
   return isTag
  }
- let syncTimer,syncRead,retrying=null
+ let syncTimer,syncRead
  function stopTracking(){
   clearTimeout(syncTimer)
   syncRead?.abort()
   syncRead=null
  }
  const syncMatches=(rule,state)=>state&&rule.version!==undefined&&state.version===rule.version
- function showSync(rule,attempt=0,readFailed=false){
+ function warningRecords(person){
+  if(!current)return []
+  const rule=personHours(person)
+  const state=rule?.sincronizacionFacial
+  return [rule,...personalItems(person),syncMatches(rule,state)?{...state,esHorario:true}:null]
+ }
+ function showSync(rule,attempt=0){
   stopTracking()
   if(!viewer?.host.isConnected||!rule)return
-  const {person,host,hours}=viewer
-  const state=rule.sincronizacionFacial
-  const valid=syncMatches(rule,state)
-  const status=readFailed?'desconocido':valid?state.estado:'desconocido'
-  const labels={pendiente:'Pendiente de sincronización',sincronizado:'Horario verificado en el lector',error:'No se sincronizó el horario',no_aplica:'Sin sincronización para esta versión'}
-  const pending=status==='pendiente'
-  const warning=status!=='sincronizado'&&status!=='no_aplica'
-  const retry=status==='error'&&state.puedeReintentar===true&&!rule.conflicto&&current.puedeGuardarHorario===true&&rule.puedeEditar!==false
-  const blocks=[host,hours].map(container=>container.querySelector('.sync-hours')).filter(Boolean)
-  for(const box of blocks){
-   box.replaceChildren()
-   box.hidden=!state&&!readFailed
-   if(box.hidden)continue
-   box.dataset.status=status
-   box.append(element('strong','Acceso facial · '+(Object.hasOwn(labels,status)?labels[status]:'Estado sin confirmar')))
-   if(valid&&!readFailed&&state.mensaje)box.append(element('small',state.mensaje))
-   if(warning)box.append(element('small','El lector podría seguir aplicando el horario anterior.'))
-   if(retry){
-    const action=button('Reintentar sincronización',()=>retrySchedule(person,rule))
-    action.disabled=!!retrying
-    box.append(action)
-   }
-   if(warning){
-    const check=button('Consultar estado',()=>load())
-    check.disabled=!!retrying
-    box.append(check)
-   }
-  }
-  if(!pending||attempt>=6||!blocks.length||retrying)return
+  const {person,host}=viewer
+  refreshWarnings()
+  if(attempt>=6||!syncMatches(rule,rule.sincronizacionFacial)||rule.sincronizacionFacial.estado!=='pendiente')return
   syncTimer=setTimeout(async()=>{
-   const visible=()=>active()&&viewer?.host===host&&host.isConnected&&personHours(person)===rule&&!read&&!retrying
-   if(!visible()||!blocks.some(box=>!box.closest('[hidden]')))return
+   const visible=()=>active()&&viewer?.host===host&&host.isConnected&&personHours(person)===rule&&!read
+   if(!visible()||!host.closest('dialog[open]'))return
    if(modal?.open||document.hidden)return showSync(rule,attempt+1)
    const task=syncRead=new AbortController()
    try{
@@ -272,31 +263,13 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     const next=data.horariosPersonas.find(h=>h.personaId===person.id)
     if(!next||next.version!==rule.version||!syncMatches(next,next.sincronizacionFacial))return load()
     if(current.puedeGuardarHorario!==data.puedeGuardarHorario||rule.puedeEditar!==next.puedeEditar||rule.conflicto!==next.conflicto)return load()
-    rule.sincronizacionFacial=next.sincronizacionFacial
+    if(JSON.stringify(rule.estadoCampos)!==JSON.stringify(next.estadoCampos)||rule.estadoRegistro!==next.estadoRegistro||JSON.stringify(current.accesos)!==JSON.stringify(data.accesos))return load()
+    Object.assign(rule,next)
     showSync(rule,attempt+1)
    }catch{
-    if(!task.signal.aborted&&visible())showSync(rule,attempt+1,true)
+    if(!task.signal.aborted&&visible())showSync(rule,attempt+1)
    }finally{if(syncRead===task)syncRead=null}
   },Math.min(15000,3000*(attempt+1)))
- }
- async function retrySchedule(person,rule){
-  const state=rule.sincronizacionFacial
-  if(!active()||retrying||!viewer?.host.isConnected||viewer.person!==person||personHours(person)!==rule||
-   !syncMatches(rule,state)||state.estado!=='error'||state.puedeReintentar!==true||
-   current.puedeGuardarHorario!==true||rule.conflicto||rule.puedeEditar===false)return
-  const session=retrying={rule}
-  showSync(rule)
-  let message=''
-  try{
-   await writeRule({accion:'reintentarHorarioFacial',personaId:person.id,version:rule.version})
-  }catch(error){
-   message=error.message==='409'?'Cambió la versión del horario. Revisa la ficha actualizada.':'No se pudo confirmar el reintento. Consulta el estado antes de repetirlo.'
-  }finally{
-   if(retrying===session){
-    retrying=null
-    if(active()&&personHours(person)===rule)await load(viewer?.person===person?message:'',person)
-   }
-  }
  }
  function renderPerson(message=''){
   if(!viewer?.host.isConnected)return
@@ -310,18 +283,11 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const note=element('div','','inherited-hours')
   note.append(element('strong','Horario de la persona'),element('small',summary(rule)),button('Ver horarios',go))
   host.append(note)
-  if(rule){
-   for(const pane of [host,hours]){
-    const box=element('div','','sync-hours')
-    box.setAttribute('role','status')
-    pane.append(box)
-   }
-   showSync(rule)
-  }
+  if(rule)showSync(rule)
   if(message)for(const pane of [host,hours])pane.prepend(element('p',message,'notice'))
   const tools=element('div','','tools')
   tools.append(element('h5','Credenciales'))
-  if(rule&&!rule.conflicto&&current.puedeGuardar===true&&options(person).length)
+  if(rule&&!locked(person,'credenciales')&&!rule.conflicto&&current.puedeGuardar===true&&options(person).length)
    tools.append(button('Asignar credencial',e=>{e.stopPropagation();credentialEditor(person)},'primary'))
   host.append(tools)
   if(methods().some(fingerprint)){
@@ -332,9 +298,8 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   if(!methods().some(fingerprint)&&!methodsAvailable.length)host.append(element('p','Sin métodos disponibles.'))
   if(rule){
    hours.append(element('p',summary(rule),rule.conflicto?'notice error':'schedule-summary'))
-   if(!rule.conflicto&&current.puedeGuardarHorario===true&&rule.puedeEditar!==false&&scheduleRules())
+   if(!locked(person,'horario')&&!locked(rule,'horario')&&!rule.conflicto&&current.puedeGuardarHorario===true&&rule.puedeEditar!==false&&scheduleRules())
     hours.append(button('Editar horario',e=>{e.stopPropagation();edit(person,rule)},'primary'))
-   hours.append(element('p','Se aplica a las credenciales personales actuales y futuras. Se conservan sus pausas y vigencias.'))
   }else hours.append(element('p','Horario no disponible para esta persona.'))
   for(const item of items){
    const method=methodsAvailable.find(m=>m.clave===item.tipo)
@@ -350,7 +315,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    const state=element('small',status(item,method),'credential-state')
    row.append(info,state)
    const actions=element('span','','credential-actions')
-   if(rule&&current.puedeGuardar===true&&item.puedeEditar!==false&&method.operaciones.includes('editar')){
+   if(rule&&!locked(person,'credenciales')&&!locked(item,'credenciales')&&current.puedeGuardar===true&&item.puedeEditar!==false&&method.operaciones.includes('editar')){
     if(item.heredaHorario&&method.reglas.heredaHorario!==false&&!rule.conflicto&&!method.campos.includes('foto')){
      actions.append(button('Editar',e=>{e.stopPropagation();credentialEditor(person,item)}))
      if(method.operaciones.includes('reemplazar'))actions.append(button('Reemplazar',e=>{e.stopPropagation();credentialEditor(person,item,true)}))
@@ -365,8 +330,6 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(!item.heredaHorario||rule?.conflicto)line.append(element('small',summary(item)))
    hours.append(line)
   }
-  if(current.accesos.some(a=>a.personaId===person.id&&separate(a)))
-   for(const pane of [host,hours])pane.append(element('small','Los puntos con autorización independiente se administran por separado.'))
  }
  function render(message){
   if(!current)return
@@ -400,9 +363,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    viewer?.extra([])
    for(const host of new Set([...hosts,viewer?.host,viewer?.hours])){
     if(!host?.isConnected)continue
-    host.replaceChildren(element('p',['401','403'].includes(error.message)?'Tu cuenta no tiene permiso para consultar las reglas de acceso.':'No se pudieron consultar los accesos.'),button('Volver a consultar accesos',()=>load('',scheduleOwner)))
+    host.replaceChildren(element('p','No se pudieron consultar los accesos.'),button('Volver a consultar accesos',()=>load('',scheduleOwner)))
     if(scheduleOwner&&host!==target&&viewer?.person===scheduleOwner)
-     host.prepend(element('p',[message,'No se confirmó el horario en el lector. Podría seguir vigente el anterior.'].filter(Boolean).join(' '),'notice error'))
+     host.prepend(element('p',[message,'Estado pendiente de confirmar.'].filter(Boolean).join(' '),'notice error'))
    }
   }finally{if(task===read)read=null}
  }
@@ -425,7 +388,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   if(result.ok!==true||!active())throw Error()
  }
  async function changeState(person,item,method){
-  if(!active()||!current?.puedeGuardar||!personalItems(person).includes(item))return
+  if(locked(person,"credenciales")||locked(item,"credenciales")||!active()||!current?.puedeGuardar||!personalItems(person).includes(item))return
   const text=item.activo?'Desactivar':'Reactivar'
   if(!confirm('¿'+text+' '+method.etiqueta+' para esta persona en Neibora?'))return
   const host=viewer.host
@@ -440,7 +403,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  }
  function credentialEditor(person,item,replace=false,fixed){
   const rule=personHours(person)
-  if(!active()||!current?.puedeGuardar||!rule||rule.conflicto)return
+  if(locked(person,"credenciales")||locked(item,"credenciales")||!active()||!current?.puedeGuardar||!rule||rule.conflicto)return
   const choices=options(person,item).filter(m=>(!fixed||fixed===m)&&!m.campos.includes('foto')&&(!replace||m.operaciones.includes('reemplazar')))
   if(!choices.length)return
   const dialog=modal=element('dialog','','home-panel schedule-editor credential-editor')
@@ -534,7 +497,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    preview.hidden=false
    const reference=payload.tagId?tag.selectedOptions[0]?.textContent:payload.numero
    preview.replaceChildren(element('h3',payload.nombre),element('p',[person.nombre,method.etiqueta,reference].filter(Boolean).join(' · ')),
-    element('p',note.textContent),element('small',validity(payload)),element('small',(payload.activo?'':'La credencial seguirá en pausa. ')+'Solo se guardará en Neibora.'),actions)
+    element('p',note.textContent),element('small',validity(payload)),element('small',payload.activo?'Activa':'En pausa'),actions)
    dialog.scrollTop=0
    back.focus()
   }
@@ -546,7 +509,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  function edit(person,item,fixed){
   const personal=!!person
   if(!active()||!home()||!current)return
-  if(personal&&(!current.puedeGuardarHorario||item!==personHours(person)||item.conflicto||!scheduleRules()))return
+  if(personal&&(locked(person,"horario")||locked(item,"horario")||!current.puedeGuardarHorario||item!==personHours(person)||item.conflicto||!scheduleRules()))return
   if(!personal&&(!current.puedeGuardar||item?.personaId||item?.independiente))return
   const choices=personal?[]:options(null,item).filter(m=>!fixed||fixed===m)
   if(!personal&&!choices.length)return
@@ -771,7 +734,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     try{
      await writeRule(payload)
      dialog.close()
-     await load(personal?'Horario guardado en Neibora.':'Regla guardada sin envío a equipos.',person)
+     await load(personal?'Horario guardado.':'Regla guardada.',person)
     }catch(error){
      if(!active())return
      busy=close.disabled=false
@@ -798,7 +761,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    const reference=method.campos.includes('tagId')?tag.selectedOptions[0].textContent:method.campos.includes('numero')?number.value:''
    preview.replaceChildren(element('h3',personal?title:payload.nombre),element('p',ownerOf(payload)),element('p',personal?'Las credenciales personales heredarán este horario.':method.etiqueta+' '+reference),
     element('p',unlimited?'Sin restricción horaria':(separate?'':period(desde,hasta)+' · ')+describe(hours)),
-    element('small',personal?'Se respetarán las pausas y vigencias. Si tienes acceso facial vinculado a puertas generales, se solicitará sincronizar su horario.':(payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
+    ...(personal?[]:[element('small',payload.activo?'Activa':'En pausa')]),actions)
    dialog.scrollTop=0
    back.focus()
   }
@@ -808,5 +771,5 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   dialog.showModal()
  }
  root.querySelector('[data-tab="tags"]')?.addEventListener('click',()=>load(),{signal})
- return {reset,attach,load,methods,assigned,devices}
+ return {warningRecords,reset,attach,load,methods,assigned,devices}
 }

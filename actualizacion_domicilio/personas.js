@@ -80,8 +80,16 @@
 		const controller = new AbortController();
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
-		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,canPhoto,
+		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,refreshWarnings,locked,canPhoto,
 			openMethods:person=>edit(person.tipo,person,data.permisos.editar!==true||person.puedeEditar===false,false,2),
+			canOpenFiscal:id=>!!fiscalPerson(id),
+			openFiscal:id=>{
+				if(!active()||busy||dialog.open)return false;
+				const person=fiscalPerson(id);
+				if(!person)return false;
+				edit(person.tipo,person,data.permisos.editar!==true||person.puedeEditar===false,false,4);
+				return true;
+			},
 			openPhoto:person=>edit(person?.tipo||'ocupante',person,!!person&&(data.permisos.editar!==true||person.puedeEditar===false)),
 			fetchHome:(params,signal,payload,method)=>{
 				if(!active()||!session.id_token)throw Error('401');
@@ -244,20 +252,14 @@
 		async function submit(payload,success) {
 			if (busy || !active()) return;
 			busy=true;
-			dialog.querySelectorAll('button,input,select').forEach(node=>node.disabled=true);
+			const enabled=[...dialog.querySelectorAll('button:enabled,input:enabled,select:enabled')];
+			enabled.forEach(node=>node.disabled=true);
 			message('Esperando confirmación…');
 			try {
 				const result=await request({...payload,solicitudId:crypto.randomUUID()});
-				if(payload.enviarAlLector||payload.accion==='reanudarAltaFacial'){
-					const confirmed=result.verificado===true&&result.estadoFoto==='registrada';
-					const status=result.guardado!==true?'No se confirmó el guardado. Revisa la ficha antes de reintentar.':
-						confirmed?'Foto guardada en Neibora y registro confirmado por el lector.':
-						'Foto guardada en Neibora. Registro en el lector sin confirmar.';
-					await load([result.mensajeFoto||status,doorStatus(result,payload.enviarAlLector&&facial()?.reglas.puertasGenerales===true)].filter(Boolean).join(' '));
-					return;
-				}
-				const pending=result.pendiente===true || (payload.foto && result.verificado!==true && result.estadoFoto!=='registrada');
-				await load(pending?(payload.foto?(result.mensajeFoto||'Foto guardada en Neibora. El lector aún no confirmó el cambio.'):'Solicitud recibida. El cambio sigue pendiente en Neibora.'):success);
+				const pending=result.pendiente===true||['pendiente_envio','pendiente_vinculo'].includes(result.estadoFoto);
+				const enrollment=payload.enviarAlLector||payload.accion==='reanudarAltaFacial';
+				await load(result.guardado===false||enrollment&&result.guardado!==true?'No se confirmó el guardado.':pending||enrollment&&result.verificado!==true?'Solicitud recibida.':success);
 			} catch (error) {
 				if (!active()) return;
 				if (error.message.startsWith('Tu cuenta')) {
@@ -272,7 +274,7 @@
 					return;
 				}
 				if (/^(Revisa los datos|El archivo)/.test(error.message)){
-					dialog.querySelectorAll('button,input,select').forEach(node=>node.disabled=false);
+					enabled.forEach(node=>node.disabled=false);
 					message(error.message,true);
 					return;
 				}
@@ -285,6 +287,8 @@
 		}
 		function editor(heading,action) {
 			header.classList.remove('person-heading');
+			warningPerson=null;
+			warnings.remove();
 			title.firstElementChild.textContent='Personas y accesos';
 			const form=element('form');
 			const footer=element('footer');
@@ -322,9 +326,16 @@
   }
   function canClassifyPerson(person){
    const rights=data.permisos;
-   return rights.clasificar===true&&person.puedeClasificar!==false&&Array.isArray(data.rolesDisponibles)&&
+   return !locked(person,'roles')&&rights.clasificar===true&&person.puedeClasificar!==false&&Array.isArray(data.rolesDisponibles)&&
     (rights.administrador===true||(!person.esPropietario&&!person.roles?.includes('propietario')));
   }
+		function canOpenPerson(person){
+			const rights=data.permisos;
+			return rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto||eligibleForDeparture(person);
+		}
+		function fiscalPerson(id){
+			return data?.personas.find(p=>String(p.id)===id&&canOpenPerson(p));
+		}
 		function rolesOf(person) {
 			const roles=(person.roles??[person.tipo]).map(id=>id==='residente' && roleNames.ocupante?'ocupante':id);
 			return Object.keys(roleNames).filter(id=>roles.includes(id));
@@ -376,7 +387,7 @@
 		}
 		function eligibleForDeparture(person){
 			// La edición del padrón y la baja del vínculo tienen autorizaciones independientes.
-			return person&&data?.permisos.administrador===true&&data.permisos.bajaRelacion===true&&!person.esPropietario&&
+			return person&&!locked(person,'baja')&&data?.permisos.administrador===true&&data.permisos.bajaRelacion===true&&!person.esPropietario&&
 				Array.isArray(person.roles)&&person.roles.length===1&&person.roles[0]==='inquilino';
 		}
 		// Solo durante la sesión de esta vivienda. No persistir motivos ni reintentar automáticamente.
@@ -512,6 +523,7 @@
 			loadImpact();
 		}
 		function edit(tipo,person,readOnly=false,pick=false,initialTab=0) {
+			readOnly=readOnly||locked(person,'datosPersonales');
 			const {form,footer,save}=editor(person?person.nombre:'Agregar persona','Guardar datos');
 			const layout=element('div','','person-layout');
 			const navigation=element('nav','','person-menu');
@@ -576,12 +588,15 @@
 			name.required=true;
 			name.maxLength=100;
 			header.classList.add('person-heading');
+			warningPerson=person;
+			refreshWarnings();
 			panel.querySelector('h3').remove();
 			const showName=()=>{title.firstElementChild.textContent=name.value.trim()||person?.nombre||'Agregar persona';};
 			name.addEventListener('input',showName);
 			showName();
 			field(personal,'Teléfono','telefono','tel',person?.telefono).maxLength=25;
 			field(personal,'Correo electrónico','correo','email',person?.correo).maxLength=254;
+			personal.querySelectorAll('input[name]').forEach(input=>{if(locked(person,input.name))input.readOnly=true;});
 			form.addEventListener('invalid',()=>select(0),true);
 			const details=element('div','','fiscal-detail');
 			tax.append(details);
@@ -596,7 +611,6 @@
 				if(!method)return;
 				if(!schedules.assigned(person,method)){
 					photoArea.append(element('h5',method.etiqueta));
-					if(!person.tieneFoto&&canPhoto(person))photoArea.append(element('small','Asigna esta credencial al guardar la foto.'));
 				}
 				if(!access.hidden)photoArea.append(photoInput.box);
 			}
@@ -618,8 +632,9 @@
 			if(readOnly){
 				personal.querySelectorAll('input[name]').forEach(input=>input.readOnly=true);
 				save.textContent='Guardar foto';
-				sections[0].tab.focus();
-			}else name.focus();
+			}
+			if(initialTab||readOnly)sections[initialTab].tab.focus();
+			else name.focus();
 			if(pick==='view')photoInput.expand();
 			else if(pick)photoInput.pick();
 			form.onsubmit=event=>{
@@ -641,21 +656,38 @@
 			return schedules.methods().find(m=>m.campos.includes('foto')&&m.destinos.includes('persona')&&m.operaciones.includes('foto')&&m.reglas?.consentimiento===true);
 		}
 		function canPhoto(person){
-			return facial() && data?.permisos.fotos===true && (person?person.puedeFoto===true:data.permisos.alta===true);
+			return !locked(person,'foto') && facial() && data?.permisos.fotos===true && (person?person.puedeFoto===true:data.permisos.alta===true);
 		}
-		function doorStatus(record,expected=false){
-			if(record.mensajePuertas)return record.mensajePuertas;
-			if(record.puertasVerificadas===true)return 'Permisos de puertas generales verificados en el lector.';
-			if(expected||record.puertasVerificadas===false)return 'Permisos de puertas generales sin confirmar.';
-			return '';
+		function locked(record,field){
+			return record?.estadoRegistro==='bloqueado'||record?.estadoCampos?.[field]==='bloqueado';
 		}
-		function photoStatus(person){
-			return person?.mensajeFoto||({
-				pendiente_vinculo:'Pendiente de verificar la identidad.',
-				pendiente_envio:'Pendiente de confirmación del lector.',
-				registrada:'Registro facial confirmado.',
-				no_disponible:'Registro facial no disponible.'
-			})[person?.estadoFoto]|| (person?.tieneFoto?'Foto guardada en Neibora.':'Sin foto en Neibora.');
+		let warningPerson;
+		const warnings=element('details','','person-warnings');
+		const triangle=element('summary','⚠');
+		const pendingList=element('ul');
+		warnings.append(triangle,pendingList);
+		function refreshWarnings(){
+			if(!warningPerson)return;
+			const messages=new Set();
+			const records=[warningPerson,...(schedules?.warningRecords?.(warningPerson)||[])];
+			for(const record of records){
+				if(!record)continue;
+				const explicit=[...(Array.isArray(record.advertencias)?record.advertencias:[]),
+					...Object.entries(record).filter(([key])=>key.startsWith('warning:')).map(([,value])=>value)]
+					.filter(value=>typeof value==='string'&&value.trim()).map(value=>value.trim());
+				if(explicit.length){
+					explicit.forEach(value=>messages.add(value));
+					continue;
+				}
+				if(['pendiente_envio','pendiente_vinculo'].includes(record.estadoFoto))messages.add('Acceso facial pendiente');
+				if(record.estado==='pendiente'||record.pendiente===true)messages.add(record.esHorario?'Horario pendiente':'Credencial pendiente');
+				if(record.estado==='error')messages.add('Cambio sin aplicar');
+			}
+			if(!messages.size){warnings.remove();warnings.open=false;return;}
+			triangle.setAttribute('aria-label','Pendientes ('+messages.size+')');
+			triangle.title='Pendientes ('+messages.size+')';
+			pendingList.replaceChildren(...Array.from(messages,text=>element('li',text)));
+			if(!warnings.parentNode){warnings.open=false;header.insertBefore(warnings,title.nextSibling);}
 		}
 		function portrait(person){
 			const frame=element('span','','face-frame');
@@ -773,35 +805,30 @@
 								' Autorizo también enviar una copia optimizada al lector para registrar el acceso facial de esta persona.');
 							tools.append(send);
 						}else reader.checked=false;
-						if(facial().campos.includes('sinRestriccion'))tools.append(element('small','El acceso facial hereda el horario de la persona. Reemplazar la foto conserva las restricciones y pausas.'));
 					}else{
 						tools.append(element('small','JPG o PNG frontal · Hasta 1.5 MB y 16 MP · Mínimo 80 px por lado'));
-						if(!reading&&person?.puedeEliminarFoto===true&&person.tieneFoto&&facial().operaciones.includes('eliminarFoto')){
+						if(!reading&&!locked(person,'eliminarFoto')&&person?.puedeEliminarFoto===true&&person.tieneFoto&&facial().operaciones.includes('eliminarFoto')){
 							tools.append(button('Eliminar foto',()=>{
 								if(dirty())return message('Guarda primero los cambios de la ficha antes de eliminar la foto.',true);
-								if(!canPhoto(person)||!facial()?.operaciones.includes('eliminarFoto')||!confirm('¿Eliminar la foto y cancelar el acceso biométrico en Neibora? La baja en el lector queda pendiente de confirmación. Los demás métodos de acceso se conservan.'))return;
-								submit({accion:'eliminarFoto',id:person.id,version:person.version,confirmar:true},'Foto eliminada. Baja en el lector pendiente de confirmación.');
+								if(!canPhoto(person)||!facial()?.operaciones.includes('eliminarFoto')||!confirm('¿Eliminar la foto y cancelar el acceso biométrico de esta persona?'))return;
+								submit({accion:'eliminarFoto',id:person.id,version:person.version,confirmar:true},'Solicitud de eliminación recibida.');
 							},'danger'));
 						}
 					}
 				}
 				if(person&&!original){
-					tools.append(element('small',photoStatus(person)));
-					const doors=doorStatus(person);
-					if(doors)tools.append(element('small',doors));
-					if(person.puedeReanudarAltaFacial===true&&data.permisos.administrador===true&&person.tieneFoto&&!editing&&!reading&&!invalid&&person.estadoFoto!=='registrada'){
+					if(!locked(person,'foto')&&person.puedeReanudarAltaFacial===true&&data.permisos.administrador===true&&person.tieneFoto&&!editing&&!reading&&!invalid&&person.estadoFoto!=='registrada'){
 						const resume=button('Reanudar registro facial',()=>{
 							if(dirty())return message('Guarda primero los cambios de la ficha.',true);
 							const confirm=button('Confirmar envío',()=>{
 								if(busy||dirty()||original||!active()||person.puedeReanudarAltaFacial!==true)return;
 								submit({accion:'reanudarAltaFacial',id:person.id,version:person.version,confirmar:true},'Registro facial actualizado.');
 							},'primary');
-							resume.replaceWith(element('small','Se usará la foto ya guardada y el mismo identificador para completar el registro en el lector.'),confirm,button('Cancelar',render));
+							resume.replaceWith(confirm,button('Cancelar',render));
 							confirm.focus();
 						});
 						tools.append(resume);
 					}
-					if(person.estadoFoto==='registrada'&&!person.puedeEliminarFoto)tools.append(element('small','La baja del rostro en el lector aún no está disponible.'));
 				}
 				validate();
 				box.updateSave?.();
@@ -829,6 +856,7 @@
 				schedules?.methods().some(m=>m.clave==='tag'&&m.campos.includes('tagId')&&m.destinos.includes('domicilio'));
 		}
 		function updateAccessActions(){
+			refreshWarnings();
 			trigger.querySelectorAll('.portrait-column').forEach(box=>box.refresh());
 			const editor=panel.querySelector('.photo-editor');
 			if(editor && !busy){editor.refresh();editor.updateSave?.();}
@@ -1015,9 +1043,9 @@
 				const contact=[person.telefono,person.correo].filter(Boolean).join(' · ');
 				if(contact)details.append(element('small',contact));
 				row.append(portraitColumn(person),details);
-				const canEdit=rights.editar===true && person.puedeEditar!==false;
+				const canEdit=!locked(person,'datosPersonales')&&rights.editar===true && person.puedeEditar!==false;
 				const canClassify=canClassifyPerson(person);
-				if(canEdit||canClassify||eligibleForDeparture(person)||rights.editar||rights.clasificar||rights.fotos||rights.vincularFoto)
+				if(canOpenPerson(person))
 					row.append(button(canEdit||canClassify?'Editar':'Ver ficha',()=>edit(person.tipo,person,!canEdit)));
 				trigger.append(row);
 			}
