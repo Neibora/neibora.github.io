@@ -95,16 +95,23 @@ px-loader.home-loading:focus-visible {outline:3px solid white;outline-offset:-6p
 
 #shell main:has(px-loader.home-loading){z-index:auto}
 
-.home-panel .source-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;margin:14px 0}
-.home-panel .source-summary>div {background:#f1f7f5;color:#095b50;padding:12px;border-radius:10px}
-.home-panel .event-filters {display:flex;gap:6px;flex-wrap:wrap;margin:16px 0}
-.home-panel .event-filters button {font-size:13px;padding:7px 10px}
-.home-panel .event-filters [aria-pressed=true] {background:#07594f;color:white}
-.home-panel .event-list article {font-size:14px;overflow-wrap:anywhere}
-.home-panel .event-list article span {flex:1}
-
-
-.home-panel .source-summary small {overflow-wrap:anywhere}
+.home-panel .event-list table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+.home-panel .event-list :is(th,td){padding:12px 8px;border-bottom:1px solid #dce9e6}
+.home-panel .event-list th{background:#eef6f4;color:#254942;font-weight:600}
+.home-panel .event-list td:nth-child(2){width:45%;overflow-wrap:anywhere;font-weight:600}
+.home-panel .event-list td:nth-child(n+3){white-space:nowrap;font-variant-numeric:tabular-nums}
+.home-panel .event-list .allowed{color:#006653}
+.home-panel .event-list .denied{color:#9b321c}
+.home-panel .event-list{container-type:inline-size}
+@container (max-width:530px){
+ .home-panel .event-list thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .home-panel .event-list tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:12px 0;border-bottom:1px solid #dce9e6}
+ .home-panel .event-list tbody td{padding:0;border:0}
+ .home-panel .event-list td:nth-child(2){grid-area:1/1;width:auto}
+ .home-panel .event-list td:first-child{grid-area:1/2;text-align:right}
+ .home-panel .event-list td:nth-child(n+3){color:#516670;font-size:13px}
+ .home-panel .event-list td:last-child{text-align:right}
+}
 
 .home-panel .tag-channels {display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:7px 0}
 .home-panel .tag-channels li {font:600 13px/1.5 system-ui;padding:4px 9px;border-radius:7px;color:#495e69;background:#eef2f4}

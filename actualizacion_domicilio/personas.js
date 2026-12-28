@@ -139,45 +139,44 @@
 			if (!response.ok || result.ok!==true || !active()) throw Error('No se pudo confirmar la operación.');
 			return result;
 		}
-		const sources=['Hikvision','ZKTeco'];
 		const eventTime=new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'medium',timeZone:'America/Mexico_City'});
 		const localTime=value=>value && Number.isFinite(Date.parse(value))?eventTime.format(new Date(value)):'Sin fecha';
-		const brand=value=>sources.find(name=>name.toLowerCase()===String(value).toLowerCase());
+		const accessDate=new Intl.DateTimeFormat('es-MX',{day:'2-digit',month:'short',year:'numeric',timeZone:'America/Mexico_City'});
+		const accessClock=new Intl.DateTimeFormat('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZone:'America/Mexico_City'});
 		function showEvents(result){
 			const tools=element('div','','tools');
-			tools.append(element('h2','Eventos de acceso'),button('Actualizar eventos',readEvents));
-			const summary=element('div','','source-summary');
-			const filters=element('div','','event-filters');
+			tools.append(element('h2','Eventos de acceso'),button('Actualizar',readEvents));
+			const recent=result.eventos.filter(e=>typeof e?.fecha==='string'&&Number.isFinite(Date.parse(e.fecha)))
+				.sort((a,b)=>Date.parse(b.fecha)-Date.parse(a.fecha)).slice(0,50);
 			const items=element('div','','event-list');
 			items.setAttribute('aria-live','polite');
-			const recent=result.eventos.filter(e=>brand(e.origen)).sort((a,b)=>Date.parse(b.fecha)-Date.parse(a.fecha)).slice(0,50);
-			for(const name of sources){
-				const source=result.fuentes.find(f=>brand(f.origen)===name);
-				const card=element('div');
-				card.append(element('strong',name),element('small',source?.mensaje||source?.estado||'Sin información del servidor'));
-				if(source?.ultimaSincronizacion)card.append(element('small','Sincronización · '+localTime(source.ultimaSincronizacion)));
-				summary.append(card);
+			events.replaceChildren(tools,items);
+			if(!recent.length){
+				items.append(element('p','Sin eventos de acceso.'));
+				return;
 			}
-			function filter(name){
-				for(const btn of filters.children)btn.setAttribute('aria-pressed',String(btn.dataset.source===name));
-				items.replaceChildren();
-				for(const e of recent){
-					const origin=brand(e.origen);
-					if(name!=='Todos' && name!==origin)continue;
-					const row=element('article'), detail=element('div');
-					detail.append(element('strong',origin),element('small',localTime(e.fecha)));
-					row.append(detail,element('span',e.acceso||'Acceso'),element('strong',e.resultado||'Sin resultado'));
-					items.append(row);
-				}
-				if(!items.children.length)items.append(element('p','No hay eventos que se puedan mostrar con este filtro y los vínculos verificados de la vivienda.'));
+			const table=element('table');
+			table.setAttribute('aria-label','Eventos de acceso');
+			const headings=table.createTHead().insertRow();
+			for(const text of ['Acceso','Lugar','Fecha','Hora']){
+				const th=element('th',text);
+				th.scope='col';
+				headings.append(th);
 			}
-			for(const name of ['Todos',...sources]){
-				const btn=button(name,()=>filter(name));
-				btn.dataset.source=name;
-				filters.append(btn);
+			const body=table.createTBody();
+			for(const e of recent){
+				const row=body.insertRow();
+				const when=new Date(e.fecha);
+				const result=String(e.resultado||'').trim().toLowerCase();
+				const allowed=['aceptado','permitido','autorizado','concedido'].includes(result);
+				const denied=['denegado','rechazado','no autorizado'].includes(result);
+				const state=element('span',allowed?'Permitido':denied?'Denegado':'Sin confirmar',allowed?'allowed':denied?'denied':'');
+				row.insertCell().append(state);
+				row.insertCell().textContent=typeof e.lugar==='string'&&e.lugar.trim()?e.lugar.trim():'Lugar sin identificar';
+				row.insertCell().textContent=accessDate.format(when);
+				row.insertCell().textContent=accessClock.format(when);
 			}
-			filter('Todos');
-			events.replaceChildren(tools,summary,element('small','Hasta 50 eventos recientes de esta vivienda · Hora del centro de México'),filters,items);
+			items.append(table);
 		}
 		let loadingEvents=false;
 		async function readEvents(){
@@ -189,7 +188,7 @@
 			try{
 				const result=await request(null,read.signal,true);
 				read.signal.throwIfAborted();
-				if(neiboraUid(result)!==uuid || !Array.isArray(result.eventos) || !Array.isArray(result.fuentes))throw Error();
+				if(neiboraUid(result)!==uuid || !Array.isArray(result.eventos))throw Error();
 				showEvents(result);
 			}catch(error){
 				if(!active())return;
