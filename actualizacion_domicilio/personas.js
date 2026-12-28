@@ -492,17 +492,20 @@
 					list.setAttribute('aria-label','Permisos por canal');
 					for(const channel of [...channels].sort((a,b)=>a.canal-b.canal)){
 						const state=confirmed && typeof channel.habilitado==='boolean'?channel.habilitado:null;
-						const text=state===null?'Sin confirmar':state?'Habilitado':'Deshabilitado';
+						const assignment=confirmed && typeof channel.asignado==='boolean'?(channel.asignado?'Asignado':'Sin asignar'):'';
+						const effective=state===null?'Sin confirmar':state?'Habilitado':'Deshabilitado';
+						const text=assignment?assignment+' · '+effective:effective;
 						list.append(element('li','Canal '+channel.canal+' · '+text,state===null?'unknown':state?'allowed':'denied'));
 					}
 					details.append(list);
+					if(tag.horarioRestringido===true)details.append(element('small','Sujeto a horario. El estado corresponde al momento de la sincronización.'));
 				}else{
 					details.append(element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
 				}
 				if(!common)dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
 				if(tag.mensaje && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
 				row.append(details);
-				if (known && rights.tags===true && tag.puedeCambiar===true) row.append(button(tag.habilitado?'Deshabilitar':'Habilitar',()=>changeTag(tag),tag.habilitado?'danger':'primary'));
+				if (known && tag.horarioRestringido!==true && rights.tags===true && tag.puedeCambiar===true) row.append(button(tag.habilitado?'Deshabilitar':'Habilitar',()=>changeTag(tag),tag.habilitado?'danger':'primary'));
 				tags.append(row);
 			}
 		}
