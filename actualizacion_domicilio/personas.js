@@ -86,11 +86,11 @@
 		}
 		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,canPhoto,
 			openPhoto:person=>edit(person?.tipo||'ocupante',person,!!person&&(data.permisos.editar!==true||person.puedeEditar===false)),
-			fetchHome:(params,signal,payload)=>{
+			fetchHome:(params,signal,payload,method)=>{
 				if(!active()||!session.id_token)throw Error('401');
 				const headers={Username:identity,Authentication:session.id_token};
 				if(payload)headers['Content-Type']='application/json';
-				return fetch(params?url+'?'+new URLSearchParams(params):url,{headers,method:payload?'POST':'GET',body:payload?JSON.stringify(payload):undefined,
+				return fetch(params?url+'?'+new URLSearchParams(params):url,{headers,method:method||(payload?'POST':'GET'),body:payload?JSON.stringify(payload):undefined,
 					cache:'no-store',redirect:'error',signal:AbortSignal.any([controller.signal,signal,AbortSignal.timeout(30000)])}).then(response=>{
 					if(response.status===401 && active())window.portalUidLogin?.expired();
 					return response;
@@ -213,7 +213,7 @@
 					if (rows.some(row=>!row.id) || new Set(rows.map(row=>String(row.id))).size!==rows.length) throw Error();
 				}
 		}
-		async function load(info='',keep=false) {
+		async function load(info='',keep=false,checkResult=null) {
 			addressPermission();
 			if (dialog.open) dialog.close();
 			if(!keep)for (const group of groups) group.replaceChildren(element('p','Consultando la vivienda…'));
@@ -226,7 +226,7 @@
 				const refreshFiscal=!data || JSON.stringify(result.permisos)!==JSON.stringify(data.permisos);
 				schedules?.reset();
 				data=result;
-				list(info);
+				list(checkResult?checkResult(result):info);
 				addressPermission(result.permisos);
 				if(refreshFiscal || info==='Datos guardados.')fiscal?.load();
 				schedules?.load();
@@ -343,6 +343,150 @@
 			parent.append(group);
 			return {group,selected:()=>checks.filter(c=>c.checked).map(c=>c.value)};
 		}
+		function readImpact(result,person){
+			const types=new Map(Object.entries({facial:'Rostro',qr:'QR',tag:'Tag',llavero:'Llavero',
+				tag_domicilio:'Tag del domicilio',sin_persona:'Sin persona',otros_vinculos:'Otros vínculos',
+				archivo:'Archivo',sincronizacion:'Sincronización',sin_clasificar:'Sin clasificar'}));
+			if(result?.ok!==true||result.uuid!==uuid||result.personaId!==String(person.id)||
+				typeof result.versionImpacto!=='string'||result.versionImpacto.length!==64||!result.versionImpacto.trim()||
+				![result.personales,result.conservar,result.pendientes].every(Array.isArray))throw Error();
+			function line(row){
+				if(!types.has(row.tipo)||!Number.isSafeInteger(row.cantidad)||row.cantidad<1)throw Error();
+				return types.get(row.tipo)+' × '+row.cantidad;
+			}
+			return {
+				version:result.versionImpacto,
+				personal:result.personales.map(row=>{
+					if(!['facial','qr','tag','llavero'].includes(row.tipo))throw Error();
+					return line(row);
+				}),
+				keep:result.conservar.map(line),
+				tags:result.conservar.filter(row=>row.tipo==='tag_domicilio').reduce((total,row)=>total+row.cantidad,0),
+				pending:result.pendientes.map(row=>(types.get(row.tipo)||'Revisión')+' · '+(row.motivo||'Pendiente de identificar')),
+				allowed:result.puedeConfirmar===true&&result.soloVistaPrevia!==true
+			};
+		}
+		function eligibleForDeparture(person){
+			return person&&data?.permisos.administrador===true&&!person.esPropietario&&person.puedeEditar!==false&&
+				Array.isArray(person.roles)&&person.roles.length===1&&person.roles[0]==='inquilino';
+		}
+		function previewDeparture(person) {
+			const snapshot=data;
+			const abort=new AbortController();
+			const view=element('dialog','','home-panel departure');
+			view.setAttribute('aria-label','Baja del domicilio');
+			const heading=element('header','','person-heading');
+			const subject=element('div');
+			subject.append(element('h2',person.nombre),element('small',trigger.dataset.direccion));
+			const cancel=button('Cancelar',()=>view.close());
+			heading.append(subject,cancel);
+			const body=element('section');
+			const status=element('p','Consultando impacto…');
+			status.setAttribute('role','status');
+			body.append(element('h3','Baja del domicilio'),element('p','Solo se dará de baja la relación de inquilino en este domicilio. Se conservan la persona, sus demás domicilios y los tags de la vivienda. Esta acción no retira fotos ni modifica equipos.'),status);
+			view.append(heading,body);
+			const valid=()=>active()&&snapshot===data&&eligibleForDeparture(person)&&data.personas.includes(person)&&dialog.open&&view.open&&!abort.signal.aborted;
+			const dismiss=()=>{abort.abort();view.remove();};
+			controller.signal.addEventListener('abort',dismiss,{once:true});
+			dialog.addEventListener('close',()=>view.close(),{signal:abort.signal});
+			view.onclose=()=>{
+				abort.abort();
+				controller.signal.removeEventListener('abort',dismiss);
+				view.remove();
+			};
+			document.body.append(view);
+			view.showModal();
+			async function loadImpact(){
+				try{
+					const res=await context.fetchHome({impactoBaja:person.id},abort.signal);
+					if(!res.ok)throw Error(String(res.status));
+					const result=await res.json();
+					if(!valid())return;
+					const impact=readImpact(result,person);
+					status.textContent='Revisa el impacto antes de confirmar.';
+					const countTags=impact.tags;
+					if(countTags!==snapshot.tags.length)impact.pending.push('El inventario de tags cambió. Actualiza la ficha.');
+					for(const [label,items] of [
+						['Accesos personales vigentes',impact.personal],
+						['Se conservan',impact.keep],
+						['Pendientes de verificar',impact.pending]
+					]){
+						body.append(element('h4',label+' ('+items.length+')'));
+						if(items.length){
+							const list=element('ul');
+							for(const item of items)list.append(element('li',item));
+							body.append(list);
+						}
+					}
+					if(!impact.allowed||impact.pending.length||impact.personal.length){
+						body.append(element('p',impact.personal.length?'Baja bloqueada. Hay accesos personales vigentes.':impact.pending.length?'Baja bloqueada. Revisa los pendientes y los permisos antes de continuar.':'Solo consulta. La confirmación de baja está desactivada.','notice error'));
+						return;
+					}
+					const form=element('form');
+					const reason=field(form,'Motivo de la baja','motivo','text');
+					reason.required=true;
+					reason.minLength=3;
+					reason.maxLength=240;
+					const label=element('label','','schedule-active');
+					const ack=element('input');
+					ack.type='checkbox';
+					ack.required=true;
+					label.append(ack,' Confirmo que revisé la baja de '+person.nombre+' en '+trigger.dataset.direccion+' y sus efectos.');
+					const prepare=element('button','Confirmar baja del domicilio','primary confirm-departure');
+					prepare.type='submit';
+					const update=()=>{prepare.disabled=!valid()||!ack.checked||reason.value.trim().length<3;};
+					reason.oninput=()=>{ack.checked=false;update();};
+					ack.onchange=update;
+					update();
+					form.append(label,prepare);
+					form.onsubmit=async e=>{
+						e.preventDefault();
+						update();
+						if(prepare.disabled||busy||!form.reportValidity())return;
+						const payload={accion:'bajaRelacion',personaId:String(person.id),versionImpacto:impact.version,
+							motivo:reason.value.trim(),confirmar:true,solicitudId:crypto.randomUUID()};
+						busy=true;
+						prepare.disabled=reason.disabled=ack.disabled=cancel.disabled=true;
+						view.oncancel=event=>event.preventDefault();
+						status.textContent='Comprobando la baja…';
+						view.scrollTop=0;
+						let verified=false;
+						try{
+							const response=await context.fetchHome(null,abort.signal,payload,'DELETE');
+							if(!response.ok)throw Error(String(response.status));
+							const result=await response.json();
+							if(!valid())return;
+							if(result.ok!==true||result.uuid!==uuid||result.personaId!==payload.personaId||
+								result.ejecutada!==true||result.verificado!==true)throw Error();
+							verified=true;
+							await load('',false,fresh=>{
+								const absent=!fresh.personas.some(row=>String(row.id)===payload.personaId);
+								const preserved=snapshot.tags.every(old=>fresh.tags.some(tag=>tag.id===old.id&&
+									tag.numero===old.numero&&tag.estadoBD===old.estadoBD));
+								return absent&&preserved?'Baja del domicilio confirmada. Los tags de la vivienda se conservan.':
+									'Se recibió la baja, pero la vivienda requiere verificación. Actualiza antes de continuar.';
+							});
+						}catch(error){
+							if(!valid())return;
+							const warning=error.message==='409'?'El vínculo cambió. Revisa la ficha y vuelve a consultar el impacto.':
+								['401','403'].includes(error.message)?'Sesión o permisos insuficientes para dar de baja.':
+								'Resultado sin confirmar. Consulta la vivienda antes de repetir la operación.';
+							view.close();
+							panel.replaceChildren(notice,button('Actualizar ficha',()=>load()));
+							title.firstElementChild.textContent='Personas y accesos';
+							message(warning,true);
+						}finally{
+							busy=false;
+							if(verified&&view.open)view.close();
+						}
+					};
+					body.append(form);
+				}catch(error){
+					if(valid())status.textContent=['401','403'].includes(error.message)?'Sin permiso para consultar el impacto.':'Impacto sin verificar. Cierra y vuelve a consultar la ficha.';
+				}
+			}
+			loadImpact();
+		}
 		function edit(tipo,person,readOnly=false,pick=false) {
 			const {form,footer,save}=editor(person?person.nombre:'Agregar persona','Guardar datos');
 			const layout=element('div','','person-layout');
@@ -431,6 +575,13 @@
 					if(!person.tieneFoto&&canPhoto(person))photoArea.append(element('small','Asigna esta credencial al guardar la foto.'));
 				}
 				if(!access.hidden)photoArea.append(photoInput.box);
+			}
+			if(eligibleForDeparture(person)){
+				personal.append(button('Revisar baja del domicilio',()=>{
+					if(!active()||busy||!data?.personas.includes(person))return;
+					if(changedFields||photoInput.payload().foto)return message('Hay cambios sin guardar. Revisa la ficha antes de consultar la baja.',true);
+					previewDeparture(person);
+				},'danger review-departure'));
 			}
 			if(person)fiscal?.attach(details,person.id);
 			else{
