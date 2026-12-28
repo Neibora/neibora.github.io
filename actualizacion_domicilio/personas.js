@@ -81,22 +81,23 @@
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
 		function addressPermission(permissions){
-			const fields=root.querySelector('.address-fields');
-			if(fields)fields.disabled=!(active() && permissions?.administrador===true);
+			addressEditor?.receive(permissions?data:null);
 		}
 		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,canPhoto,
 			openPhoto:person=>edit(person?.tipo||'ocupante',person,!!person&&(data.permisos.editar!==true||person.puedeEditar===false)),
 			fetchHome:(params,signal,payload,method)=>{
 				if(!active()||!session.id_token)throw Error('401');
 				const headers={Username:identity,Authentication:session.id_token};
-				if(payload)headers['Content-Type']='application/json';
-				return fetch(params?url+'?'+new URLSearchParams(params):url,{headers,method:method||(payload?'POST':'GET'),body:payload?JSON.stringify(payload):undefined,
+				const xml=typeof payload==='string';
+				if(payload)headers['Content-Type']=xml?'application/xml; charset=utf-8':'application/json';
+				return fetch(params?url+'?'+new URLSearchParams(params):url,{headers,method:method||(payload?'POST':'GET'),body:xml?payload:payload?JSON.stringify(payload):undefined,
 					cache:'no-store',redirect:'error',signal:AbortSignal.any([controller.signal,signal,AbortSignal.timeout(30000)])}).then(response=>{
 					if(response.status===401 && active())window.portalUidLogin?.expired();
 					return response;
 				});
 			}
 		};
+		const addressEditor=window.homeAddress?.(context);
 		const fiscal=window.homeFiscal(context);
 		const schedules=window.homeSchedules(context);
 		const clear = () => {

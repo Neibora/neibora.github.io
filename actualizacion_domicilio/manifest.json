@@ -3,7 +3,7 @@
     "px-loader": "/estado_cuenta/deps/portal/loader.xhtml",
     "#": "shell.xml",
     "#shell": "shell.xml",
-    "#menu": "/estado_cuenta/deps/estado_resultados/menu.xml",
+    "#menu": "menu.xml?v=261228_42",
     "#sitemap": {
       "server:request": {
         "FROM": "Platform.MenuWeb"

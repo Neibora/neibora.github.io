@@ -338,6 +338,20 @@
    main.after(footer)
   }
  }
+ document.addEventListener('domicilio-guardado',({target,detail:{uuid,domicilio}})=>{
+  if(!directorio||directorio.cuenta!==xo.session.user_login||target.dataset.uid!==uuid)return
+  for(const item of directorio.items.filter(x=>deDomicilio(x)===uuid)){
+   const original=[item.getAttribute('calle'),item.getAttribute('numero')].join(' ')
+   const title=item.getAttribute('nombre')
+   for(const k of ['calle','numero','interior','codigoPostal','tipo','estatus'])item.setAttribute(k,domicilio[k])
+   if(!title||title===original){
+    target.dataset.nombre=domicilio.calle+' '+domicilio.numero
+    item.setAttribute('nombre',target.dataset.nombre)
+   }
+  }
+  limpiarShell()
+  mostrarShell()
+ })
  let visto,pendiente
  new MutationObserver(()=>{
   const target=document.getElementById('mis-viviendas')
