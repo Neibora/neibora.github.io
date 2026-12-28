@@ -344,11 +344,11 @@
 			return {group,selected:()=>checks.filter(c=>c.checked).map(c=>c.value)};
 		}
 		function readImpact(result,person){
-			const types=new Map(Object.entries({facial:'Rostro',qr:'QR',tag:'Tag',llavero:'Llavero',
+			const types=new Map(Object.entries({credencial:'Credencial personal',vinculo:'Vínculo',facial:'Rostro',qr:'QR',tag:'Tag',llavero:'Llavero',
 				tag_domicilio:'Tag del domicilio',sin_persona:'Sin persona',otros_vinculos:'Otros vínculos',
 				archivo:'Archivo',sincronizacion:'Sincronización',sin_clasificar:'Sin clasificar'}));
 			if(result?.ok!==true||result.uuid!==uuid||result.personaId!==String(person.id)||
-				typeof result.versionImpacto!=='string'||result.versionImpacto.length!==64||!result.versionImpacto.trim()||
+				typeof result.versionImpacto!=='string'||!/^[A-F0-9]{64}$/i.test(result.versionImpacto)||
 				![result.personales,result.conservar,result.pendientes].every(Array.isArray))throw Error();
 			function line(row){
 				if(!types.has(row.tipo)||!Number.isSafeInteger(row.cantidad)||row.cantidad<1)throw Error();
@@ -357,7 +357,7 @@
 			return {
 				version:result.versionImpacto,
 				personal:result.personales.map(row=>{
-					if(!['facial','qr','tag','llavero'].includes(row.tipo))throw Error();
+					if(!['credencial','facial','qr','tag','llavero'].includes(row.tipo))throw Error();
 					return line(row);
 				}),
 				keep:result.conservar.map(line),
