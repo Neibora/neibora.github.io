@@ -835,7 +835,7 @@
 			const allowed=showTags&&tagAllowed();
 			tools.querySelector('.assign-tag')?.remove();
 			if(allowed)tools.append(button('Asignar nueva tag',assignTag,'primary assign-tag'));
-			for(const control of tags.querySelectorAll('.tag-switch,.tag-warning')){
+			for(const control of tags.querySelectorAll('.tag-switch,.tag-cancel')){
 				control.hidden=!schedules?.methods().some(m=>m.clave==='tag'&&m.campos.includes('tagId'));
 				control.disabled=!allowed||control.dataset.locked==='true';
 			}
@@ -867,25 +867,24 @@
 		}
 		function tagDoors(tag,details){
 			const doors=Array.isArray(tag.puertas)?tag.puertas.filter(p=>typeof p?.nombre==='string'&&p.nombre.trim()):[];
-			if(!Array.isArray(tag.puertas))return;
 			if(!doors.length){
-				details.append(element('small','Sin puertas vinculadas en el inventario.'));
-				return;
+				details.append(element('small','Accesos sin confirmar'));
+				return 'Accesos sin confirmar';
 			}
 			const list=element('ul','','tag-doors');
-			list.setAttribute('aria-label','Puertas de la tag');
+			list.setAttribute('aria-label','Estado por puerta');
+			const totals=new Map();
 			for(const door of doors){
-				const item=element('li');
-				const expected=door.esperado===true?'Habilitada':door.esperado===false?'Deshabilitada':'Sin definir';
-				const time=localTime(door.fechaConfirmacion);
-				const current=time==='Sin fecha'||typeof door.actual!=='boolean'?null:door.actual;
+				const time=Date.parse(door.fechaConfirmacion);
+				const current=!expired(tag)&&Number.isFinite(time)&&typeof door.actual==='boolean'?door.actual:null;
 				const value=current===null?'Sin confirmar':current?'Habilitada':'Deshabilitada';
-				item.append(element('strong',door.nombre),element('span','Solicitado: '+expected),
-					element('span','Último estado: '+value,current!==null&&typeof door.esperado==='boolean'&&current!==door.esperado?'pending':''));
-				if(current!==null)item.append(element('small',time));
+				const item=element('li');
+				item.append(element('strong',door.nombre),element('span',value,current===null?'unknown':current?'allowed':'denied'));
 				list.append(item);
+				totals.set(value,(totals.get(value)||0)+1);
 			}
 			details.append(list);
+			return [...totals].map(([label,count])=>label+' · '+count).join(' / ');
 		}
 		function canChangeTag(tag,cancel){
 			if(!tagAllowed()||!data.tags.includes(tag)||tag.version==null||typeof tag.estadoBD!=='boolean')return false;
@@ -1035,25 +1034,6 @@
 				tags.replaceChildren(tags.querySelector('.tools'));
 				renderTags();
 			},Math.max(1,Math.min(900000,next-Date.now()+10)));
-			const rights=data.permisos;
-			const syncDate=value=>{
-				const match=/^(\d{4})-(\d{2})-(\d{2})/.exec(value||'');
-				return match?[match[3],match[2],match[1]].join('/'):null;
-			};
-			const columns=[
-				['fechaInventario','Inventario','Sin fecha'],
-				['fechaAsignacion','Asignación','Sin fecha acreditada'],
-				['fechaPermisos','Captura de permisos','Sin datos confirmados']
-			];
-			const dates=tag=>columns.map(([key])=>{
-				const value=key==='fechaPermisos'?(tag.fechaPermisos||tag.ultimoPermisoGuardado?.fechaCaptura||tag.fechaCapturaPermisos):tag[key];
-				if(key==='fechaPermisos' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(value||'') && Number.isFinite(Date.parse(value)))return localTime(value);
-				return syncDate(value);
-			});
-			if(data.tags.some(expired))tags.append(element('p','Hay permisos sin una captura reciente. Pulsa Actualizar para consultar la última sincronización.','notice'));
-			if(data.tags.some(t=>(t.estadoSincronizado??data.estadoSincronizado)==='incompleto')){
-				tags.append(element('p','Sincronización incompleta de permisos. La asignación al domicilio no confirma la autorización de acceso.','notice'));
-			}
 			if (!data.tags.length) tags.append(element('p','No hay tags vinculados a esta vivienda.','tag-state'));
 			if(!data.tags.length)return;
 			const table=element('table','','tag-table');
@@ -1065,7 +1045,7 @@
 				head.append(th);
 			}
 			const body=table.createTBody();
-			tags.append(table,element('small','Selecciona un número para consultar los permisos por puerta.','tag-note'));
+			tags.append(table);
 			for (const tag of data.tags) {
 				const number=tagNumber(tag);
 				const row=element('tr'),details=element('td'),more=element('tr');
@@ -1075,9 +1055,11 @@
 				more.append(details);
 				const first=element('th'),lastAccess=element('td'),status=element('td');
 				first.scope='row';
+				let warning;
 				const expand=button(number,()=>{
 					more.hidden=!more.hidden;
 					expand.setAttribute('aria-expanded',String(!more.hidden));
+					warning?.setAttribute('aria-expanded',String(!more.hidden));
 				},'tag-number');
 				expand.setAttribute('aria-expanded','false');
 				expand.setAttribute('aria-controls',more.id);
@@ -1088,23 +1070,24 @@
 				lastAccess.textContent=time==='Sin fecha'?'Sin registro':time;
 				const pending=tag.pendiente===true || data.estadoTagsPendiente===true;
 				const state=tag.estadoBD;
-				const partial=[tag.estadoPermisos,tag.estadoSincronizado??data.estadoSincronizado].some(state=>/incomplet|parcial|desactualiz|caduc|vencid|expirad|obsolet|stale|partial/i.test(state||''));
-				const channels=Array.isArray(tag.permisosCanal)?tag.permisosCanal:[];
-				const valid=channels.every(c=>Number.isInteger(c?.canal) && c.canal>=1 && c.canal<=64) && new Set(channels.map(c=>c.canal)).size===channels.length;
-				const confirmed=(!tag.estadoPermisos || (tag.estadoPermisos==='sincronizado' && expiresAt(tag)!==null)) && !expired(tag) && !partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
-				const known=confirmed && typeof tag.habilitado==='boolean' && channels.every(c=>typeof c.habilitado==='boolean');
-				tagDoors(tag,details);
+				const summary=tagDoors(tag,details);
+				expand.title=summary;
+				expand.setAttribute('aria-description',summary);
 				const waiting=state===false&&(tag.desactivacionPendiente===true||tag.pendiente===true||(!expired(tag)&&tag.puertasHabilitadas>0));
 				if(waiting){
-					const count=Number.isInteger(tag.puertasHabilitadas)?tag.puertasHabilitadas:null;
-					const reason=count>0?(count===1?'1 puerta sigue habilitada':count+' puertas siguen habilitadas'):'Falta confirmar la desactivación en las puertas';
-					const control=button('⚠',()=>changeTag(tag,true),'tag-warning');
-					const canCancel=tag.puedeCancelarDesactivacion===true&&tag.desactivacionPendiente===true&&tag.version!=null;
-					control.dataset.locked=String(!canCancel);
-					control.disabled=!canChangeTag(tag,true);
-					control.title=reason+(canCancel&&data.permisos.administrador?' · Cancelar desactivación':'');
-					control.setAttribute('aria-label',control.title+' · '+number);
-					status.append(control,element('small','Deshabilitada'),element('small',reason,'pending'));
+					const count=!expired(tag)&&Number.isInteger(tag.puertasHabilitadas)?tag.puertasHabilitadas:null;
+					const reason=count>0?(count===1?'1 puerta sigue habilitada':count+' puertas siguen habilitadas'):'Falta confirmar la desactivación';
+					warning=button('⚠',()=>expand.click(),'tag-warning');
+					warning.title=reason;
+					warning.setAttribute('aria-label',reason+' · '+number);
+					warning.setAttribute('aria-expanded','false');
+					warning.setAttribute('aria-controls',more.id);
+					status.append(warning,element('small','Deshabilitada'));
+					if(tag.puedeCancelarDesactivacion===true&&tag.desactivacionPendiente===true&&tag.version!=null&&data.permisos.administrador===true&&data.permisos.asignarTag===true){
+						const cancel=button('Cancelar desactivación',()=>changeTag(tag,true),'tag-cancel');
+						cancel.disabled=!canChangeTag(tag,true);
+						details.append(cancel);
+					}
 				}else if(typeof state==='boolean'){
 					const control=button('',()=>changeTag(tag),'tag-switch');
 					control.setAttribute('role','switch');
@@ -1118,42 +1101,6 @@
 				if(pending&&!waiting)status.append(element('small','Pendiente','pending'));
 				row.append(first,lastAccess,status);
 				body.append(row,more);
-
-
-				if(channels.length && valid){
-					details.append(element('small','Configuración por canal'));
-					const list=element('ul','','tag-channels');
-					list.setAttribute('aria-label','Permisos por canal');
-					for(const channel of [...channels].sort((a,b)=>a.canal-b.canal)){
-						const state=confirmed && typeof channel.habilitado==='boolean'?channel.habilitado:null;
-						const assignment=confirmed && typeof channel.asignado==='boolean'?(channel.asignado?'Asignado':'Sin asignar'):'';
-						const effective=state===null?'Sin confirmar':state?'Habilitado':'Deshabilitado';
-						const text=assignment?assignment+' · '+effective:effective;
-						list.append(element('li','Canal '+channel.canal+' · '+text,state===null?'unknown':state?'allowed':'denied'));
-					}
-					details.append(list);
-					if(confirmed && tag.horarioRestringido===true)details.append(element('small','Sujeto a horario. El estado corresponde al momento de la sincronización.'));
-				}else{
-					details.append(element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
-				}
-				const last=tag.ultimoPermisoGuardado;
-				if(!confirmed && last?.origen==='ZKAccess' && Array.isArray(last.permisosCanal) && last.permisosCanal.length && Number.isFinite(Date.parse(last.fechaCaptura))){
-					const history=element('details','','saved-permissions');
-					const lines=last.permisosCanal.filter(c=>Number.isInteger(c?.canal)&&c.canal>=1&&c.canal<=64);
-					if(lines.length && new Set(lines.map(c=>c.canal)).size===lines.length){
-						history.open=true;
-						history.append(element('summary','Último registro de permisos · '+localTime(last.fechaCaptura)));
-						for(const c of lines){
-							const assignment=c.asignado===true?'asignado':c.asignado===false?'sin asignar':'asignación desconocida';
-							const effective=c.habilitado===true?'habilitado':c.habilitado===false?'deshabilitado':'sin confirmar';
-							history.append(element('small','Canal '+c.canal+' · '+assignment+' · '+effective));
-						}
-						history.append(element('small',(last.horarioRestringido?'Sujeto a horario. ':'')+'Dato histórico, sin vigencia confirmada.'));
-						details.append(history);
-					}
-				}
-				dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
-				if(tag.mensaje && !expired(tag) && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
 			}
 		}
 		load('',false,null,true).then(()=>{
