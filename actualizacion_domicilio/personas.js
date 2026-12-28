@@ -184,7 +184,7 @@
 			} catch (error) {
 				if (!active()) return;
 				if(keep && data && !error.message.startsWith('Tu cuenta')){
-					data.tags=data.tags.map(t=>({...t,habilitado:null,puedeCambiar:false,mensaje:''}));
+					data.tags=data.tags.map(t=>({...t,habilitado:null,permisosCanal:[],puedeCambiar:false,mensaje:''}));
 					list(read.signal.aborted?'Consulta cancelada.':'No se pudo actualizar. Los estados de acceso quedaron sin confirmar.');
 					return;
 				}
@@ -368,6 +368,15 @@
 					confirm?'Vínculo confirmado. Ya puedes consultar la disponibilidad de la foto.':'Tarjeta comprobada. Revisa y confirma el vínculo.');
 			};
 		}
+		function expiresAt(tag){
+			if(!tag.estadoPermisos || !tag.fechaPermisos)return null;
+			const date=Date.parse(tag.fechaPermisos);
+			return Number.isFinite(date)?date+15*60*1000:null;
+		}
+		function expired(tag){
+			const end=expiresAt(tag);
+			return /hist[oó]rico/i.test(tag.estadoPermisos||'') || (end!==null && end<=Date.now());
+		}
 		function changeTag(tag) {
 			const verb=tag.habilitado?'Deshabilitar':'Habilitar';
 			const {form,footer,save}=editor(verb+' tag vehicular',verb+' tag');
@@ -376,6 +385,7 @@
 				element('p',tag.habilitado?'El vehículo perderá el acceso con este tag.':'Este tag permitirá el acceso vehicular.'));
 			form.onsubmit=event=>{
 				event.preventDefault();
+				if(expired(tag))return message('La captura de permisos venció. Actualiza la ficha antes de continuar.',true);
 				submit({accion:'tag',id:tag.id,version:tag.version,habilitado:!tag.habilitado},
 					tag.habilitado?'ZKTeco confirmó la deshabilitación.':'ZKTeco confirmó la habilitación.');
 			};
@@ -449,7 +459,17 @@
 			}
 			renderTags();
 		}
+		let expiryTimer;
+		controller.signal.addEventListener('abort',()=>clearTimeout(expiryTimer),{once:true});
 		function renderTags(){
+			clearTimeout(expiryTimer);
+			const snapshot=data;
+			const next=Math.min(...data.tags.filter(t=>!expired(t)).map(expiresAt).filter(Number.isFinite));
+			if(Number.isFinite(next))expiryTimer=setTimeout(()=>{
+				if(!active()||data!==snapshot||!tags.querySelector('.tools'))return;
+				tags.replaceChildren(tags.querySelector('.tools'));
+				renderTags();
+			},Math.max(1,Math.min(900000,next-Date.now()+10)));
 			const rights=data.permisos;
 			const syncDate=value=>{
 				const match=/^(\d{4})-(\d{2})-(\d{2})/.exec(value||'');
@@ -475,6 +495,7 @@
 				});
 				tags.append(summary);
 			}
+			if(data.tags.some(expired))tags.append(element('p','Hay permisos sin una captura reciente. Pulsa Actualizar para consultar la última sincronización.','notice'));
 			if(data.tags.some(t=>(t.estadoSincronizado??data.estadoSincronizado)==='incompleto')){
 				tags.append(element('p','Sincronización incompleta de permisos. La asignación al domicilio no confirma la autorización de acceso.','notice'));
 			}
@@ -484,7 +505,7 @@
 				const partial=[tag.estadoPermisos,tag.estadoSincronizado??data.estadoSincronizado].some(state=>/incomplet|parcial|desactualiz|caduc|vencid|expirad|obsolet|stale|partial/i.test(state||''));
 				const channels=Array.isArray(tag.permisosCanal)?tag.permisosCanal:[];
 				const valid=channels.every(c=>Number.isInteger(c?.canal) && c.canal>=1 && c.canal<=64) && new Set(channels.map(c=>c.canal)).size===channels.length;
-				const confirmed=!partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
+				const confirmed=!expired(tag) && !partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
 				const known=confirmed && typeof tag.habilitado==='boolean' && channels.every(c=>typeof c.habilitado==='boolean');
 				details.append(element('strong',tag.etiqueta));
 				if(channels.length && valid){
@@ -503,7 +524,7 @@
 					details.append(element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
 				}
 				if(!common)dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
-				if(tag.mensaje && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
+				if(tag.mensaje && !expired(tag) && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
 				row.append(details);
 				if (known && tag.horarioRestringido!==true && rights.tags===true && tag.puedeCambiar===true) row.append(button(tag.habilitado?'Deshabilitar':'Habilitar',()=>changeTag(tag),tag.habilitado?'danger':'primary'));
 				tags.append(row);
