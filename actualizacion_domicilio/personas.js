@@ -701,6 +701,71 @@
 				submit({accion:'tag',id:tag.id,version:tag.version,habilitado:enable},'Estado de la tag actualizado.');
 			};
 		}
+		function canOrder(){
+			return data?.permisos.ordenContacto===true&&data.personas.length>1&&Object.hasOwn(data,'versionOrdenContacto');
+		}
+		function orderContacts(){
+			if(!active()||busy||!canOrder())return;
+			const source=data,people=[...data.personas];
+			const {form,footer,save}=editor('Orden de contacto','Guardar orden');
+			const list=element('ol','','contact-order');
+			form.insertBefore(list,footer);
+			list.setAttribute('aria-label','Prioridad de contacto');
+			let dragged=null;
+			const modified=()=>people.some((person,i)=>person!==source.personas[i]);
+			function move(from,to){
+				if(busy||from===to||from<0||to<0||to>=people.length)return;
+				people.splice(to,0,people.splice(from,1)[0]);
+				dragged=null;
+				draw();
+				const row=list.children[to];
+				const controls=row.querySelectorAll('button');
+				(controls[to<from?0:1].disabled?row:controls[to<from?0:1]).focus();
+			}
+			function draw(){
+				list.replaceChildren();
+				people.forEach((person,i)=>{
+					const row=element('li'),identity=element('div');
+					row.draggable=true;
+					row.tabIndex=-1;
+					const position=element('span',String(i+1));
+					identity.append(element('strong',person.nombre));
+					if(person.telefono)identity.append(element('small',person.telefono));
+					row.append(position,identity);
+					for(const delta of [-1,1]){
+						const control=button(delta<0?'↑':'↓',()=>move(i,i+delta));
+						control.setAttribute('aria-label',(delta<0?'Subir a ':'Bajar a ')+person.nombre);
+						control.disabled=!people[i+delta];
+						row.append(control);
+					}
+					row.ondragstart=e=>{
+						if(busy)return e.preventDefault();
+						dragged=person;
+						e.dataTransfer.effectAllowed='move';
+						e.dataTransfer.setData('text/plain',String(i+1));
+					};
+					row.ondragover=e=>{
+						if(!dragged||busy)return;
+						e.preventDefault();
+						row.classList.toggle('drop-target',dragged!==person);
+					};
+					row.ondragleave=()=>row.classList.remove('drop-target');
+					row.ondragend=()=>{dragged=null;list.querySelectorAll('.drop-target').forEach(n=>n.classList.remove('drop-target'));};
+					row.ondrop=e=>{
+						e.preventDefault();
+						if(dragged)move(people.indexOf(dragged),i);
+					};
+					list.append(row);
+				});
+				save.disabled=!modified();
+			}
+			draw();
+			form.onsubmit=e=>{
+				e.preventDefault();
+				if(!active()||busy||source!==data||!canOrder()||!modified())return;
+				submit({accion:'ordenarContactos',ids:people.map(p=>p.id),versionOrdenContacto:source.versionOrdenContacto,confirmar:true},'Orden de contacto actualizado.');
+			};
+		}
 		function list(info='') {
 			const rights=data.permisos;
 			roleNames=Array.isArray(data.rolesDisponibles)
@@ -715,6 +780,7 @@
 				}
 				const tools=element('div','','tools');
 				tools.append(element('h2',group===tags?'Dispositivos':group===vehicles?'Vehículos autorizados':'Personas'));
+				if(group===trigger&&canOrder())tools.append(button('Ordenar',orderContacts,'order-contacts'));
 				if (group===vehicles && rights.vehiculos===true && Array.isArray(data.vehiculos)) tools.append(button('Agregar vehículo',()=>editVehicle(),'primary'));
 				else if (group!==tags && group!==vehicles && rights.alta===true) tools.append(button('Agregar persona',()=>edit(roleNames.ocupante?'ocupante':'residente'),'primary'));
 				else tools.append(button('Actualizar',()=>load('',group===tags)));
