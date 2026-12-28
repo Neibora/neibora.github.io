@@ -460,7 +460,11 @@
 				['fechaAsignacion','Asignación','Sin fecha acreditada'],
 				['fechaPermisos','Permisos por canal','Sin datos confirmados']
 			];
-			const dates=tag=>columns.map(([key])=>syncDate(key==='fechaPermisos' && !(key in tag)?tag.fechaSincronizacion:tag[key]));
+			const dates=tag=>columns.map(([key])=>{
+				const value=tag[key];
+				if(key==='fechaPermisos' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(value||'') && Number.isFinite(Date.parse(value)))return localTime(value);
+				return syncDate(value);
+			});
 			const common=new Set(data.tags.map(t=>JSON.stringify(dates(t)))).size===1;
 			if(common){
 				const summary=element('div','','source-summary');
@@ -477,11 +481,26 @@
 			if (!data.tags.length) tags.append(element('p','No hay tags vinculados a esta vivienda.','tag-state'));
 			for (const tag of data.tags) {
 				const row=element('article'), details=element('div');
-				const partial=(tag.estadoSincronizado??data.estadoSincronizado)==='incompleto';
-				const known=!partial && typeof tag.habilitado==='boolean' && !tag.pendiente && data.estadoTagsPendiente!==true;
-				details.append(element('strong',tag.etiqueta),element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
+				const partial=[tag.estadoPermisos,tag.estadoSincronizado??data.estadoSincronizado].some(state=>/incomplet|parcial|desactualiz|caduc|vencid|expirad|obsolet|stale|partial/i.test(state||''));
+				const channels=Array.isArray(tag.permisosCanal)?tag.permisosCanal:[];
+				const valid=channels.every(c=>Number.isInteger(c?.canal) && c.canal>=1 && c.canal<=64) && new Set(channels.map(c=>c.canal)).size===channels.length;
+				const confirmed=!partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
+				const known=confirmed && typeof tag.habilitado==='boolean' && channels.every(c=>typeof c.habilitado==='boolean');
+				details.append(element('strong',tag.etiqueta));
+				if(channels.length && valid){
+					const list=element('ul','','tag-channels');
+					list.setAttribute('aria-label','Permisos por canal');
+					for(const channel of [...channels].sort((a,b)=>a.canal-b.canal)){
+						const state=confirmed && typeof channel.habilitado==='boolean'?channel.habilitado:null;
+						const text=state===null?'Sin confirmar':state?'Habilitado':'Deshabilitado';
+						list.append(element('li','Canal '+channel.canal+' · '+text,state===null?'unknown':state?'allowed':'denied'));
+					}
+					details.append(list);
+				}else{
+					details.append(element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
+				}
 				if(!common)dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
-				if(tag.mensaje && data.estadoTagsPendiente!==true && !partial) details.append(element('small',tag.mensaje));
+				if(tag.mensaje && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
 				row.append(details);
 				if (known && rights.tags===true && tag.puedeCambiar===true) row.append(button(tag.habilitado?'Deshabilitar':'Habilitar',()=>changeTag(tag),tag.habilitado?'danger':'primary'));
 				tags.append(row);

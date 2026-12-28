@@ -81,3 +81,8 @@ px-loader.home-loading:focus-visible {outline:3px solid white;outline-offset:-6p
 @media(max-width:800px){.detalle-domicilio .tabs:has([data-tab=eventos]) .tab:last-child{grid-column:1/-1}}
 
 .home-panel .source-summary small {overflow-wrap:anywhere}
+
+.home-panel .tag-channels {display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:7px 0}
+.home-panel .tag-channels li {font:600 13px/1.5 system-ui;padding:4px 9px;border-radius:7px;color:#495e69;background:#eef2f4}
+.home-panel .tag-channels .allowed {background:#def3ec;color:#07594f}
+.home-panel .tag-channels .denied {background:#fff0ec;color:#8d3324}
