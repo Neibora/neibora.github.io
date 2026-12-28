@@ -1,5 +1,6 @@
-async function openPortalLogin(button) {
-    button.closest('details').open = false;
+async function openPortalLogin(button, automatic = false) {
+    const menu = button?.closest('details');
+    if (menu) menu.open = false;
     let dialog = document.querySelector('dialog.portal-login-dialog');
     if (dialog) { dialog.showModal(); return; }
     dialog = document.createElement('dialog');
@@ -8,7 +9,7 @@ async function openPortalLogin(button) {
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'portal-login-close';
-    close.textContent = 'Cerrar';
+    close.textContent = automatic ? 'Suspender' : 'Cerrar';
     close.onclick = () => dialog.close();
     const content = document.createElement('section');
     dialog.append(close, content);
@@ -43,3 +44,41 @@ async function openPortalLogin(button) {
 xover.listener.on('login', function () {
     if (xover.session.status === 'authorized') document.querySelector('dialog.portal-login-dialog')?.close();
 });
+
+// Los enlaces de vivienda conservan la ruta mientras el usuario inicia sesión.
+if (!window.portalUidLogin) {
+    let lastRoute, prompted = false;
+    function hasUid() {
+        const params = new URLSearchParams(location.search);
+        const hash = location.hash.slice(1);
+        return ['@uid','uid','uuid'].some(key => params.get(key)?.trim()) ||
+            /^(?:\d+|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(hash);
+    }
+    function checkSession() {
+        if (lastRoute !== location.href) {
+            lastRoute = location.href;
+            prompted = false;
+        }
+        if (xo.session.status === 'authorized' && xo.session.user_login && xo.session.user_login !== 'guest') {
+            prompted = false;
+            return;
+        }
+        if (prompted || !hasUid() || xo.session.status === 'authorizing' || !document.body) return;
+        prompted = true;
+        openPortalLogin(null, true);
+    }
+    function expired() {
+        if (!hasUid() || xo.session.status === 'authorizing') return;
+        if (xo.session.status === 'authorized') xo.session.status = 'unauthorized';
+        setTimeout(checkSession, 0);
+    }
+    window.portalUidLogin = { checkSession, expired };
+    for (const event of ['pageshow','hashchange','popstate','logout','login','beforeChange::#session:status']) {
+        window.addEventListener(event, () => setTimeout(checkSession, 0));
+    }
+    xo.listener.on('Response:failure?status=401', ({request}) => {
+        if (request?.settings?.authentication === '#login' &&
+            request.url?.origin === xo.URL(xo.manifest.server.login).origin) expired();
+    });
+    Promise.resolve(xo.ready).then(checkSession);
+}

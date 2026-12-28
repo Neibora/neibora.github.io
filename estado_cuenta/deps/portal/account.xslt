@@ -4,7 +4,7 @@
  <xsl:param name="session:status"/>
  <xsl:template name="portal-account" match="/account">
   <link rel="stylesheet" href="/estado_cuenta/deps/portal/account.css?v=261225_estado"/>
-  <script src="/estado_cuenta/deps/portal/account.js?v=261225_estado"/>
+  <script src="/estado_cuenta/deps/portal/account.js?v=261228_uid"/>
   <details class="portal-account">
    <summary class="portal-account-summary" aria-label="Cuenta de usuario">
     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 14s-1 0-1-1 1-4 6-4 6 3 6 4-1 1-1 1H3zm5-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>
