@@ -173,13 +173,16 @@
    }
    sync()
   }
-  const endpoint=new URL(xo.manifest.server.domicilio)
+  const endpoint=new URL(xo.manifest.server.request)
   endpoint.searchParams.set('FROM','Platform.Domicilio')
   endpoint.searchParams.set('@uuid',uuid)
   // XOver aplica Authorization de la sesión según la configuración de *.asp.
   function createRequest(body){
-   const headers=new Headers({Accept:'application/json'})
-   if(body)headers.set('Content-Type','application/xml; charset=utf-8')
+   const headers=new Headers({Accept:'application/json','X-Contract-Id':'session-xml-v1'})
+   if(body){
+    headers.set('X-Payload-Name','@modelo')
+    headers.set('Content-Type','application/xml; charset=utf-8')
+   }
    const request=new xo.Request(endpoint.href,{headers,method:body?'POST':'GET',body,cache:'no-store',redirect:'error'})
    request.settings.resumable=false
    return request
