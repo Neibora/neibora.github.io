@@ -6,7 +6,65 @@
   return (hash||params.get('@buscar')||params.get('coto')||'').trim()
  }
  const clave=()=>/^(?:[0-9]+|[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(buscar())?buscar().toLowerCase():null
- xo.listener.on('beforeFetch',({searchParams})=>{
+ let currentRead
+ window.homeSpinner=function(message,abort,host){
+  const node=portalSpinner(message)
+  node.classList.add('home-loading')
+  node.tabIndex=0
+  node.setAttribute('role','button')
+  node.setAttribute('aria-label',message+' Pulsar para cancelar')
+  function cancel(event){
+   event.preventDefault()
+   event.stopImmediatePropagation()
+   if(node.isConnected && window.confirm('¿Cancelar la consulta en curso?'))abort()
+  }
+  node.addEventListener('click',cancel,true)
+  node.addEventListener('keydown',event=>{
+   if(event.key==='Enter'||event.key===' ')cancel(event)
+  })
+  host.append(node)
+  return node
+ }
+ async function readStore(lista,retry,ready){
+  const read={cancelled:false}
+  currentRead=read
+  const loader=homeSpinner('Consultando domicilios…',()=>{
+   if(read!==currentRead)return
+   read.cancelled=true
+   directorio=null
+   read.request?.abort?.()
+   loader.remove()
+   const again=document.createElement('button')
+   again.type='button'
+   again.textContent='Volver a consultar'
+   const status=document.createElement('div')
+   status.className='home-cancelled'
+   status.setAttribute('role','status')
+   status.append('Consulta cancelada. ',again)
+   lista.append(status)
+   again.onclick=()=>{
+    status.remove()
+    if(lista.isConnected)retry()
+    else location.reload()
+   }
+   window.addEventListener('hashchange',()=>status.remove(),{once:true})
+   again.focus()
+  },lista)
+  try{
+   await ready()
+   return !read.cancelled && read===currentRead && lista.isConnected
+  }catch(error){
+   if(!read.cancelled && read===currentRead)throw error
+   return false
+  }finally{
+   loader.remove()
+   if(currentRead===read)currentRead=null
+  }
+ }
+ xo.listener.on('beforeFetch',({searchParams,request,pathname})=>{
+  if(currentRead && (searchParams.get('FROM')==='Platform.Domicilios'||pathname?.startsWith('/api/'))){
+   currentRead.request=request
+  }
   if(searchParams.get('FROM')!=='Platform.Domicilios')return
   const criterio=buscar()
   if(criterio)searchParams.set('@buscar',criterio)
@@ -107,7 +165,6 @@
  async function mostrar(target,source,error){
   const lista=document.createElement('div')
   target.replaceChildren(lista)
-  lista.append(portalSpinner('Consultando domicilios…'))
   try{
    let key=source
    if(source.startsWith('/api/')){
@@ -115,7 +172,7 @@
     xover.manifest.sources[key]=source
    }
    const store=xover.stores[key]
-   await store.fetch({cache:'no-store'})
+   if(!await readStore(lista,()=>mostrar(target,source,error),()=>store.fetch({cache:'no-store'})))return
    if(!lista.isConnected)return
    lista.replaceChildren()
    await store.render({target:lista,href:'domicilios.xslt'})
@@ -125,7 +182,6 @@
  let directorio
  async function mostrarDirectorio(target){
   const lista=document.createElement('div')
-  lista.append(portalSpinner('Consultando domicilios…'))
   target.replaceChildren(lista)
   try{
    const store=xover.stores['#domicilios']
@@ -133,11 +189,14 @@
    // Una respuesta acotada nunca sustituye al directorio completo al volver.
    const resolverAlias=criterio && !clave() && directorio?.criterio==='' &&
     ![...store.document.querySelectorAll('Domicilio')].some(item=>enCoto(item,criterio))
-   if(!directorio || resolverAlias || (directorio.criterio && directorio.criterio!==criterio)){
-    directorio={criterio,ready:store.fetch({cache:'no-store'})}
-   }
-   const carga=directorio
-   await carga.ready
+   let carga
+   if(!await readStore(lista,()=>mostrarDirectorio(target),()=>{
+    if(!directorio || resolverAlias || (directorio.criterio && directorio.criterio!==criterio)){
+     directorio={criterio,ready:store.fetch({cache:'no-store'})}
+    }
+    carga=directorio
+    return carga.ready
+   }))return
    if(carga!==directorio)return
    if(!lista.isConnected || xo.session.status!=='authorized')return
    const root=store.document.documentElement
