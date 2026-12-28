@@ -37,6 +37,8 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   return [...groups.values()]
  }
  function reset(){
+  stopTracking()
+  retrying=null
   read?.abort()
   read=null
   current=null
@@ -166,6 +168,87 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   }
   return false
  }
+ let syncTimer,syncRead,retrying=null
+ function stopTracking(){
+  clearTimeout(syncTimer)
+  syncRead?.abort()
+  syncRead=null
+ }
+ const syncMatches=(rule,state)=>state&&rule.version!==undefined&&state.version===rule.version
+ function showSync(rule,attempt=0,readFailed=false){
+  stopTracking()
+  if(!viewer?.host.isConnected||!rule)return
+  const {person,host,hours}=viewer
+  const state=rule.sincronizacionFacial
+  const valid=syncMatches(rule,state)
+  const status=readFailed?'desconocido':valid?state.estado:'desconocido'
+  const labels={pendiente:'Pendiente de sincronización',sincronizado:'Horario verificado en el lector',error:'No se sincronizó el horario',no_aplica:'Sin sincronización para esta versión'}
+  const pending=status==='pendiente'
+  const warning=status!=='sincronizado'&&status!=='no_aplica'
+  const retry=status==='error'&&state.puedeReintentar===true&&!rule.conflicto&&current.puedeGuardarHorario===true&&rule.puedeEditar!==false
+  const blocks=[host,hours].map(container=>container.querySelector('.sync-hours')).filter(Boolean)
+  for(const box of blocks){
+   box.replaceChildren()
+   box.hidden=!state&&!readFailed
+   if(box.hidden)continue
+   box.dataset.status=status
+   box.append(element('strong','Acceso facial · '+(Object.hasOwn(labels,status)?labels[status]:'Estado sin confirmar')))
+   if(valid&&!readFailed&&state.mensaje)box.append(element('small',state.mensaje))
+   if(warning)box.append(element('small','El lector podría seguir aplicando el horario anterior.'))
+   if(retry){
+    const action=button('Reintentar sincronización',()=>retrySchedule(person,rule))
+    action.disabled=!!retrying
+    box.append(action)
+   }
+   if(warning){
+    const check=button('Consultar estado',()=>load())
+    check.disabled=!!retrying
+    box.append(check)
+   }
+  }
+  if(!pending||attempt>=6||!blocks.length||retrying)return
+  syncTimer=setTimeout(async()=>{
+   const visible=()=>active()&&viewer?.host===host&&host.isConnected&&personHours(person)===rule&&!read&&!retrying
+   if(!visible()||!blocks.some(box=>!box.closest('[hidden]')))return
+   if(modal?.open||document.hidden)return showSync(rule,attempt+1)
+   const task=syncRead=new AbortController()
+   try{
+    const response=await fetchHome({accesos:1},task.signal)
+    if([401,403].includes(response.status)&&visible()&&!task.signal.aborted)return load()
+    if(!response.ok)throw Error()
+    const data=await response.json()
+    if(!visible()||task.signal.aborted)return
+    if(modal?.open)return showSync(rule,attempt+1)
+    if(data.ok!==true||neiboraUid(data)!==uuid||!Array.isArray(data.horariosPersonas))throw Error()
+    const next=data.horariosPersonas.find(h=>h.personaId===person.id)
+    if(!next||next.version!==rule.version||!syncMatches(next,next.sincronizacionFacial))return load()
+    if(current.puedeGuardarHorario!==data.puedeGuardarHorario||rule.puedeEditar!==next.puedeEditar||rule.conflicto!==next.conflicto)return load()
+    rule.sincronizacionFacial=next.sincronizacionFacial
+    showSync(rule,attempt+1)
+   }catch{
+    if(!task.signal.aborted&&visible())showSync(rule,attempt+1,true)
+   }finally{if(syncRead===task)syncRead=null}
+  },Math.min(15000,3000*(attempt+1)))
+ }
+ async function retrySchedule(person,rule){
+  const state=rule.sincronizacionFacial
+  if(!active()||retrying||!viewer?.host.isConnected||viewer.person!==person||personHours(person)!==rule||
+   !syncMatches(rule,state)||state.estado!=='error'||state.puedeReintentar!==true||
+   current.puedeGuardarHorario!==true||rule.conflicto||rule.puedeEditar===false)return
+  const session=retrying={rule}
+  showSync(rule)
+  let message=''
+  try{
+   await writeRule({accion:'reintentarHorarioFacial',personaId:person.id,version:rule.version})
+  }catch(error){
+   message=error.message==='409'?'Cambió la versión del horario. Revisa la ficha actualizada.':'No se pudo confirmar el reintento. Consulta el estado antes de repetirlo.'
+  }finally{
+   if(retrying===session){
+    retrying=null
+    if(active()&&personHours(person)===rule)await load(viewer?.person===person?message:'',person)
+   }
+  }
+ }
  function renderPerson(message=''){
   if(!viewer?.host.isConnected)return
   const {person,host,hours,go,extra}=viewer
@@ -178,6 +261,14 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const note=element('div','','inherited-hours')
   note.append(element('strong','Horario de la persona'),element('small',summary(rule)),button('Ver horarios',go))
   host.append(note)
+  if(rule){
+   for(const pane of [host,hours]){
+    const box=element('div','','sync-hours')
+    box.setAttribute('role','status')
+    pane.append(box)
+   }
+   showSync(rule)
+  }
   if(message)for(const pane of [host,hours])pane.prepend(element('p',message,'notice'))
   const tools=element('div','','tools')
   tools.append(element('h5','Credenciales'))
@@ -258,8 +349,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   list(target,message)
   renderPerson(message)
  }
- async function load(message=''){
+ async function load(message='',scheduleOwner=null){
   if(!active()||!home()||read)return
+  stopTracking()
   current=null
   changed()
   viewer?.extra([])
@@ -283,11 +375,14 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    viewer?.extra([])
    for(const host of new Set([...hosts,viewer?.host,viewer?.hours])){
     if(!host?.isConnected)continue
-    host.replaceChildren(element('p',['401','403'].includes(error.message)?'Tu cuenta no tiene permiso para consultar las reglas de acceso.':'No se pudieron consultar los accesos.'),button('Volver a consultar accesos',()=>load()))
+    host.replaceChildren(element('p',['401','403'].includes(error.message)?'Tu cuenta no tiene permiso para consultar las reglas de acceso.':'No se pudieron consultar los accesos.'),button('Volver a consultar accesos',()=>load('',scheduleOwner)))
+    if(scheduleOwner&&host!==target&&viewer?.person===scheduleOwner)
+     host.prepend(element('p',[message,'No se confirmó el horario en el lector. Podría seguir vigente el anterior.'].filter(Boolean).join(' '),'notice error'))
    }
   }finally{if(task===read)read=null}
  }
  function attach(host,person,extra,hours,go){
+  stopTracking()
   viewer={host,person,extra,hours,go}
   if(current)renderPerson()
   else if(read){for(const pane of [host,hours])pane.replaceChildren(element('p','Consultando accesos…'))}
@@ -612,13 +707,18 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     try{
      await writeRule(payload)
      dialog.close()
-     await load(personal?'Horario actualizado.':'Regla guardada sin envío a equipos.')
+     await load(personal?'Horario guardado en Neibora.':'Regla guardada sin envío a equipos.',person)
     }catch(error){
      if(!active())return
      busy=close.disabled=false
      if(['401','403'].includes(error.message)){
       reset()
       await load()
+      return
+     }
+     if(personal&&!['400','422'].includes(error.message)){
+      dialog.close()
+      await load(error.message==='409'?'El horario cambió. Revisa la versión actual antes de editar.':'No se confirmó el guardado. Comprueba el horario antes de repetirlo.',person)
       return
      }
      if(['400','422'].includes(error.message)){
@@ -634,7 +734,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    const reference=method.campos.includes('tagId')?tag.selectedOptions[0].textContent:method.campos.includes('numero')?number.value:''
    preview.replaceChildren(element('h3',personal?title:payload.nombre),element('p',ownerOf(payload)),element('p',personal?'Las credenciales personales heredarán este horario.':method.etiqueta+' '+reference),
     element('p',unlimited?'Sin restricción horaria':date(payload.desde)+' – '+date(payload.hasta)),element('p',describe(hours)),
-    element('small',(personal?'Se conservarán las pausas y vigencias. ':payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
+    element('small',personal?'Se respetarán las pausas y vigencias. Si tienes acceso facial vinculado a puertas generales, se solicitará sincronizar su horario.':(payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
    dialog.scrollTop=0
    back.focus()
   }
