@@ -252,13 +252,15 @@
 				submit({accion:'guardarVehiculo',placas,caracteristicas,...(vehicle?{id:vehicle.id,version:vehicle.version}:{})},'Vehículo guardado.');
 			};
 		}
-		const roleNames={residente:'Residente',contacto:'Contacto'};
+		let roleNames;
 		function rolesOf(person) {
-			return Object.keys(roleNames).filter(role=>(person.roles??[person.tipo]).includes(role));
+			const roles=(person.roles??[person.tipo]).map(id=>id==='residente' && roleNames.ocupante?'ocupante':id);
+			return Object.keys(roleNames).filter(id=>roles.includes(id));
 		}
 		function roleFields(parent,initial,enabled) {
 			const group=element('fieldset','','home-roles');
-			group.append(element('legend','Roles en el domicilio'));
+			const grid=element('div','','role-grid');
+			group.append(element('legend','Roles en el domicilio'),grid);
 			const checks=Object.keys(roleNames).map(role=>{
 				const label=element('label');
 				const check=element('input');
@@ -267,7 +269,7 @@
 				check.checked=initial.includes(role);
 				check.disabled=!enabled;
 				label.append(check,roleNames[role]);
-				group.append(label);
+				grid.append(label);
 				return check;
 			});
 			parent.append(group);
@@ -275,11 +277,12 @@
 		}
 		function edit(tipo,person) {
 			const {form,footer}=editor(person?'Editar persona':'Agregar persona','Guardar datos');
-			const choices=!person && roleFields(form,[tipo],true);
+			const canClassify=!person || (data.permisos.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles));
+			if(person?.esPropietario)form.append(element('small','Propietario · Solo consulta','owner'));
+			const choices=roleFields(form,person?rolesOf(person):[tipo],canClassify);
 			const name=field(form,'Nombre completo','nombre','text',person?.nombre);
 			name.required=true;
 			name.maxLength=100;
-			field(form,'Relación con el domicilio','relacion','text',person?.relacion).maxLength=80;
 			field(form,'Teléfono','telefono','tel',person?.telefono).maxLength=25;
 			field(form,'Correo electrónico','correo','email',person?.correo).maxLength=254;
 			form.append(footer);
@@ -288,10 +291,10 @@
 				event.preventDefault();
 				const values=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
 				if (!values.nombre) return message('Escribe el nombre de la persona.',true);
-				if(choices){
+				if(canClassify){
 					values.roles=choices.selected();
-					if(!values.roles.length)return message('Selecciona al menos un rol.',true);
-					tipo=values.roles[0];
+					if(!values.roles.length && !person?.esPropietario)return message('Selecciona al menos un rol.',true);
+					if(!person)tipo=values.roles.some(id=>['residente','ocupante','inquilino'].includes(id))?'residente':'contacto';
 				}
 				submit({accion:'guardar',tipo,...values,...(person?{id:person.id,version:person.version}:{})},'Datos guardados.');
 			};
@@ -392,6 +395,9 @@
 		}
 		function list(info='') {
 			const rights=data.permisos;
+			roleNames=Array.isArray(data.rolesDisponibles)
+				? Object.fromEntries(data.rolesDisponibles.filter(r=>r.id!=='propietario').map(r=>[r.id,r.nombre]))
+				: {residente:'Residente',contacto:'Contacto'};
 			for(const group of groups) {
 				group.replaceChildren();
 				if(info && group.dataset.grupo===document.documentElement.dataset.domicilioTab){
@@ -402,18 +408,21 @@
 				const tools=element('div','','tools');
 				tools.append(element('h2',group===tags?'Tags vehiculares':group===vehicles?'Vehículos autorizados':'Personas'));
 				if (group===vehicles && rights.vehiculos===true && Array.isArray(data.vehiculos)) tools.append(button('Agregar vehículo',()=>editVehicle(),'primary'));
-				else if (group!==tags && group!==vehicles && rights.alta===true) tools.append(button('Agregar persona',()=>edit('residente'),'primary'));
+				else if (group!==tags && group!==vehicles && rights.alta===true) tools.append(button('Agregar persona',()=>edit(roleNames.ocupante?'ocupante':'residente'),'primary'));
 				else tools.append(button('Actualizar',()=>load('',group===tags)));
 				group.append(tools);
 			}
-			const counts=Object.keys(roleNames).map(role=>data.personas.filter(p=>rolesOf(p).includes(role)).length);
-			trigger.append(element('p','Personas ('+data.personas.length+') · Residentes ('+counts[0]+') · Contactos ('+counts[1]+')','role-counts'));
+			const counts=Object.entries(roleNames).map(([id,name])=>{
+				const total=data.personas.filter(p=>rolesOf(p).includes(id)).length;
+				return total?name+' ('+total+')':'';
+			});
+			trigger.append(element('p',['Personas ('+data.personas.length+')',...counts].filter(Boolean).join(' · '),'role-counts'));
 			for (const person of data.personas) {
 				const row=element('article','','person-row'), details=element('div');
 				const initial=rolesOf(person);
 				details.append(element('strong',person.nombre));
 				if(person.esPropietario===true)details.append(element('small','Propietario · Solo consulta','owner'));
-				if(person.relacion && !/^propietario$/i.test(person.relacion))details.append(element('small',person.relacion));
+				if(person.relacion && !/^propietario$/i.test(person.relacion) && !initial.some(id=>[roleNames[id],id].some(name=>name.toLowerCase()===person.relacion.toLowerCase())))details.append(element('small',person.relacion));
 				details.append(element('small',[person.telefono,person.correo].filter(Boolean).join(' · ')));
 				if (person.fotoRegistrada===true) details.append(element('small','Foto registrada en Hikvision'));
 				if (person.mensajeFoto) details.append(element('small',person.mensajeFoto));
@@ -425,9 +434,9 @@
 				if(enabled){
 					const save=button('Guardar roles',()=>{
 						const roles=selected();
-						if(!roles.length||busy)return;
+						if((!roles.length&&!person.esPropietario)||busy)return;
 						const {form,footer}=editor('Confirmar roles','Confirmar cambio');
-						form.append(element('p',person.nombre+' · '+roles.map(key=>roleNames[key]).join(' y ')),element('p','La propiedad, los permisos y los accesos se conservarán.'),footer);
+						form.append(element('p',person.nombre+' · '+(roles.map(key=>roleNames[key]).join(', ')||'Solo propietario')),element('p','La propiedad, los permisos y los accesos se conservarán.'),footer);
 						form.onsubmit=event=>{
 							event.preventDefault();
 							submit({accion:'clasificar',id:person.id,version:person.version,roles},'Roles actualizados.');
@@ -436,8 +445,8 @@
 					const hint=element('small','Selecciona al menos un rol.');
 					group.onchange=()=>{
 						const roles=selected();
-						save.hidden=!roles.length||roles.join()===initial.join();
-						hint.hidden=!!roles.length;
+						save.hidden=(!roles.length&&!person.esPropietario)||roles.join()===initial.join();
+						hint.hidden=!!roles.length||person.esPropietario===true;
 					};
 					save.hidden=hint.hidden=true;
 					group.append(hint);

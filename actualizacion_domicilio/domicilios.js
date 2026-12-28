@@ -273,15 +273,66 @@
    form.textContent='Solicitud enviada para revisión. Aún no tienes acceso.'
   }catch{btn.disabled=false;msg.textContent='No se pudo enviar la solicitud. Inténtalo más tarde.'}
  })
+ // El shell puede volver a renderizarse sin que cambie la ficha.
+ function limpiarShell(){
+  document.querySelectorAll('#shell .home-picker,#shell .home-links').forEach(el=>el.remove())
+ }
+ function mostrarShell(){
+  const main=document.querySelector('#shell > main')
+  const ficha=main?.querySelector('#mis-viviendas .detalle-domicilio[data-uid]')
+  if(!ficha || xo.session.status!=='authorized'){
+   limpiarShell()
+   return
+  }
+  const shell=main.parentElement
+  if(shell.querySelector('.home-picker')?.dataset.uid===ficha.dataset.uid)return
+  limpiarShell()
+  const nav=document.createElement('nav')
+  nav.className='controls home-picker'
+  nav.dataset.uid=ficha.dataset.uid
+  nav.setAttribute('aria-label','Mis domicilios')
+  const selector=document.createElement('select')
+  selector.setAttribute('aria-label','Seleccionar domicilio')
+  const items=[...xover.stores['#domicilios'].document.querySelectorAll('Domicilios > Domicilio')]
+  const nombre=item=>{
+   const titulo=item.getAttribute('nombre')||[item.getAttribute('calle'),item.getAttribute('numero')].filter(Boolean).join(' ')
+   const coto=item.getAttribute('coto')||''
+   return coto && !titulo.startsWith(coto+' ')?coto+' · '+titulo:titulo
+  }
+  const orden=new Intl.Collator('es',{numeric:true})
+  const base='/actualizacion_domicilio/'
+  for(const item of items.sort((a,b)=>orden.compare(nombre(a),nombre(b)))){
+   const uid=deDomicilio(item)
+   if(!uid)continue
+   selector.add(new Option(nombre(item),base+'#'+encodeURIComponent(uid),false,uid===ficha.dataset.uid))
+  }
+  if(!items.some(item=>deDomicilio(item)===ficha.dataset.uid)){
+   selector.add(new Option(ficha.dataset.nombre,location.href,false,true))
+  }
+  selector.add(new Option('Ver todos mis domicilios',base+'#'))
+  selector.onchange=()=>location.assign(selector.value)
+  nav.append(selector)
+  main.before(nav)
+  const links=ficha.querySelector('.home-operations')
+  if(links?.childElementCount){
+   const footer=document.createElement('footer')
+   footer.className='home-links'
+   footer.setAttribute('aria-label','Operaciones del domicilio')
+   for(const link of links.querySelectorAll('a'))footer.append(link.cloneNode(true))
+   main.after(footer)
+  }
+ }
  let visto,pendiente
  new MutationObserver(()=>{
   const target=document.getElementById('mis-viviendas')
+  mostrarShell()
   if(target!==visto||target?.querySelector('[data-inicial]')){visto=target;clearTimeout(pendiente);if(target)pendiente=setTimeout(actualizar,120)}
  }).observe(document.documentElement,{childList:true,subtree:true})
  window.addEventListener('pageshow',e=>{if(e.persisted)actualizar()})
  window.addEventListener('hashchange',()=>{setTimeout(actualizar,0)})
  window.addEventListener('login',actualizar)
  window.addEventListener('logout',()=>{
+  limpiarShell()
   delete xover.stores['#domicilios']
   delete xover.stores['#vista-domicilios']
   directorio=null
