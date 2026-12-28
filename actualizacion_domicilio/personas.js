@@ -373,6 +373,9 @@
 			return person&&data?.permisos.administrador===true&&data.permisos.bajaRelacion===true&&!person.esPropietario&&
 				Array.isArray(person.roles)&&person.roles.length===1&&person.roles[0]==='inquilino';
 		}
+		// Solo durante la sesión de esta vivienda. No persistir motivos ni reintentar automáticamente.
+		const pendingDepartures=new Map();
+		controller.signal.addEventListener('abort',()=>pendingDepartures.clear(),{once:true});
 		function previewDeparture(person) {
 			const snapshot=data;
 			const abort=new AbortController();
@@ -448,16 +451,20 @@
 						e.preventDefault();
 						update();
 						if(prepare.disabled||busy||!form.reportValidity())return;
-						const payload={accion:'bajaRelacion',personaId:String(person.id),versionImpacto:impact.version,
-							motivo:reason.value.trim(),confirmar:true,solicitudId:crypto.randomUUID()};
+						const personaId=String(person.id),motivo=reason.value.trim();
+						const previous=pendingDepartures.get(personaId);
+						const payload=previous?.versionImpacto===impact.version&&previous.motivo===motivo?previous:
+							{accion:'bajaRelacion',personaId,versionImpacto:impact.version,motivo,confirmar:true,solicitudId:crypto.randomUUID()};
+						pendingDepartures.set(personaId,payload);
 						busy=true;
 						prepare.disabled=reason.disabled=ack.disabled=cancel.disabled=true;
 						view.oncancel=event=>event.preventDefault();
 						status.textContent='Comprobando la baja…';
 						view.scrollTop=0;
-						let verified=false;
+						let verified=false,httpStatus;
 						try{
 							const response=await context.fetchHome(null,abort.signal,payload,'DELETE');
+							httpStatus=response.status;
 							if(!response.ok)throw Error(String(response.status));
 							const result=await response.json();
 							if(!valid())return;
@@ -468,6 +475,7 @@
 								const absent=!fresh.personas.some(row=>String(row.id)===payload.personaId);
 								const preserved=snapshot.tags.every(old=>fresh.tags.some(tag=>tag.id===old.id&&
 									tag.numero===old.numero&&tag.estadoBD===old.estadoBD));
+								if(absent)pendingDepartures.delete(personaId);
 								return absent&&preserved?'Baja del domicilio confirmada. Los tags de la vivienda se conservan.':
 									'Se recibió la baja, pero la vivienda requiere verificación. Actualiza antes de continuar.';
 							});
@@ -479,7 +487,8 @@
 							view.close();
 							panel.replaceChildren(notice,button('Actualizar ficha',()=>load()));
 							title.firstElementChild.textContent='Personas y accesos';
-							message(warning,true);
+							const detail=httpStatus?'HTTP '+httpStatus:error.name==='TimeoutError'?'Tiempo agotado':'Sin respuesta HTTP disponible';
+							message(warning+' '+detail+'.',true);
 						}finally{
 							busy=false;
 							if(verified&&view.open)view.close();
