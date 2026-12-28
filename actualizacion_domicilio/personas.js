@@ -61,6 +61,10 @@
 		const controller = new AbortController();
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
+		function addressPermission(permissions){
+			const fields=root.querySelector('.address-fields');
+			if(fields)fields.disabled=!(active() && permissions?.administrador===true);
+		}
 		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,
 			fetchHome:(params,signal,payload)=>{
 				if(!active()||!session.id_token)throw Error('401');
@@ -73,6 +77,7 @@
 		const fiscal=window.homeFiscal(context);
 		const schedules=window.homeSchedules(context);
 		const clear = () => {
+			addressPermission();
 			controller.abort();
 			events?.replaceChildren();
 			dialog.remove();
@@ -97,6 +102,7 @@
 				signal:AbortSignal.any([controller.signal,...(readSignal?[readSignal]:[]),AbortSignal.timeout(payload?120000:60000)]),
 				body:payload ? JSON.stringify(payload) : undefined});
 			if ([401,403].includes(response.status)) {
+				addressPermission();
 				events?.replaceChildren();
 				fiscal?.reset();
 				schedules?.reset();
@@ -184,6 +190,7 @@
 				}
 		}
 		async function load(info='',keep=false) {
+			addressPermission();
 			if (dialog.open) dialog.close();
 			if(!keep)for (const group of groups) group.replaceChildren(element('p','Consultando la vivienda…'));
 			const read=new AbortController();
@@ -196,6 +203,7 @@
 				schedules?.reset();
 				data=result;
 				list(info);
+				addressPermission(result.permisos);
 				if(refreshFiscal || info==='Datos guardados.')fiscal?.load();
 				schedules?.load();
 			} catch (error) {
