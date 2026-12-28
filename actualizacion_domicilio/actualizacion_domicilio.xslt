@@ -7,7 +7,7 @@
 	<xsl:variable name="root" select="/ActualizacionDomicilio"/>
 
 	<xsl:template match="/ActualizacionDomicilio">
-		<div class="app-shell detalle-domicilio" data-uid="{Domicilio/@uid}">
+		<div class="app-shell detalle-domicilio" data-uid="{Domicilio/@uid}" data-nombre="{Domicilio/@nombre}">
 			<style>
 				<![CDATA[
 				:root{--primary:#075f55;--secondary:#0d8172;--ink:#17332f;--muted:#64748b;--line:#dbe6e3;--surface:#fff;--bg:#f4f8f7;--danger:#b42318}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif}button,input,select,textarea{font:inherit}#domicilio-status{padding:3rem;text-align:center;color:var(--muted)}.app-shell{min-height:100vh}.topbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.96);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}.topbar-inner{max-width:1160px;margin:auto;padding:13px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:flex;align-items:center;gap:11px}.brand img{width:40px}.brand strong,.brand span{display:block}.brand span{font-size:12px;color:var(--muted)}.unit{padding:8px 13px;background:#e4f3f0;color:var(--primary);border-radius:999px;font-weight:700}.progress{height:4px;background:#e6efed}.progress span{display:block;height:100%;background:linear-gradient(90deg,var(--primary),#27a98f);transition:width .25s}.container{max-width:1160px;margin:auto;padding:28px 22px 104px}.hero{display:flex;justify-content:space-between;gap:20px;align-items:end;margin-bottom:22px}h1{margin:0;font-size:clamp(25px,4vw,38px);letter-spacing:-.04em}.hero p{margin:8px 0 0;color:var(--muted)}.progress-label{font-size:13px;color:var(--primary);font-weight:700;white-space:nowrap}.notice{display:flex;gap:12px;padding:14px 16px;margin-bottom:20px;background:#fff8e6;border:1px solid #f4d88e;border-radius:13px;font-size:14px}.workspace{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px}.tabs{display:flex;flex-direction:column;gap:5px;align-self:start;position:sticky;top:88px;background:#e9efee;border:1px solid var(--line);border-radius:15px;padding:7px}.tab{border:0;background:transparent;color:#48605c;text-align:left;padding:12px 13px;border-radius:10px;cursor:pointer;font-weight:600;display:flex;align-items:center;gap:10px}.tab .material-icons{font-size:20px}.tab.active{background:var(--primary);color:#fff;box-shadow:0 7px 18px rgba(7,95,85,.2)}.panel[hidden]{display:none}.panel.active{animation:reveal .18s ease-out}@keyframes reveal{from{opacity:.35;transform:translateY(4px)}}.card{background:var(--surface);border:1px solid var(--line);border-radius:17px;padding:22px;box-shadow:0 10px 30px rgba(18,48,44,.05)}.panel-head,.record-head{display:flex;align-items:flex-start;justify-content:space-between;gap:15px}.panel-head{margin-bottom:20px}.panel-title{display:flex;gap:10px;align-items:center;margin:0;font-size:19px}.panel-title .material-icons{color:var(--secondary)}.section-help{margin:6px 0 0;color:var(--muted);font-size:13px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.field.full{grid-column:1/-1}label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}input,select,textarea{width:100%;border:1px solid #cbd8d5;border-radius:9px;padding:10px 11px;background:#fff;color:var(--ink);outline:none}input:focus,select:focus,textarea:focus{border-color:var(--secondary);box-shadow:0 0 0 3px rgba(13,129,114,.12)}textarea{min-height:100px;resize:vertical}.required:after{content:' *';color:var(--danger)}.invalid{border-color:var(--danger)!important}.record-list{display:grid;gap:14px}.empty{border:1px dashed #b8cbc7;padding:30px;text-align:center;border-radius:13px;color:var(--muted)}.record{border:1px solid var(--line);border-radius:14px;padding:17px;background:#fbfdfc}.record-head{margin-bottom:15px}.record-title{display:flex;align-items:center;gap:9px}.record-id{font-size:11px;color:var(--muted);background:#eaf1ef;padding:4px 8px;border-radius:999px}.btn{border:0;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px}.btn .material-icons{font-size:19px}.btn.primary{background:var(--primary);color:#fff}.btn.secondary{background:#e5efed;color:var(--primary)}.btn.danger{background:#fff0ee;color:var(--danger);padding:7px 10px}.photo-field{grid-column:1/-1}.photo-box{display:flex;align-items:center;gap:15px;padding:12px;border:1px dashed #abc3be;border-radius:12px;background:#f6faf9}.photo-preview{width:92px;height:76px;border-radius:10px;object-fit:cover;background:#dfeae8}.photo-placeholder{width:92px;height:76px;border-radius:10px;background:#e4eeec;color:#6d8581;display:grid;place-items:center}.photo-copy strong,.photo-copy span{display:block}.photo-copy span{font-size:12px;color:var(--muted);margin:4px 0 9px}.photo-copy input{display:none}.upload{display:inline-flex;align-items:center;gap:6px;background:#e5efed;color:var(--primary);padding:8px 11px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer}.actions{position:fixed;bottom:0;left:0;right:0;z-index:20;background:rgba(255,255,255,.96);border-top:1px solid var(--line);backdrop-filter:blur(12px)}.actions-inner{max-width:1160px;margin:auto;padding:12px 22px;display:flex;justify-content:space-between;align-items:center;gap:12px}.save-state{font-size:13px;color:var(--muted)}.buttons{display:flex;gap:9px}.hint{font-size:11px;color:var(--muted);margin:5px 0 0}@media(max-width:800px){.workspace{grid-template-columns:1fr}.tabs{position:static;flex-direction:row;overflow:auto}.tab{min-width:max-content}.tab span:last-child{display:none}.fields{grid-template-columns:1fr}.field.full,.photo-field{grid-column:auto}.container{padding:20px 13px 112px}.topbar-inner,.actions-inner{padding-left:13px;padding-right:13px}.hero{align-items:start}.progress-label,.save-state{display:none}.buttons{width:100%}.buttons .btn{flex:1}}@media(max-width:480px){.panel-head{display:block}.panel-head .btn{width:100%;margin-top:14px}.photo-box{align-items:flex-start}.photo-preview,.photo-placeholder{width:72px;height:72px}}
@@ -25,28 +25,16 @@
 			</style>
 
 			<div class="container">
-				<div class="hero">
-					<div>
-						<xsl:if test="@volver"><a class="dlink" href="/actualizacion_domicilio/#">Ver todos mis domicilios →</a></xsl:if>
-                        <span class="unit"><xsl:if test="not(starts-with(Domicilio/@nombre,concat(Domicilio/@coto,' ')))"><xsl:value-of select="Domicilio/@coto"/> · </xsl:if><xsl:value-of select="Domicilio/@nombre"/></span>
-                        <xsl:if test="Domicilio/@uid">
-                          <div class="d-flex flex-wrap gap-2">
+				<xsl:if test="Domicilio/@uid">
+                          <div class="home-operations" hidden="hidden">
 
                             <xsl:if test="Domicilio/@plano">
-                              <xsl:if test="Domicilio/@target"><a class="dlink" ><xsl:attribute name="href">/loteador/?<xsl:if test="Domicilio/@publicUid">uid=<xsl:value-of select="Domicilio/@publicUid"/>&amp;</xsl:if>target=<xsl:value-of select="Domicilio/@target"/>#<xsl:value-of select="Domicilio/@plano"/></xsl:attribute>Ver en el plano →</a></xsl:if>
-                              <xsl:if test="Domicilio/@cuenta"><a class="dlink" href="/estado_cuenta/?{Domicilio/@cuenta}#{Domicilio/@plano}">Estado de cuenta →</a></xsl:if>
+                              <xsl:if test="Domicilio/@target"><a class="dlink" ><xsl:attribute name="href">/loteador/?<xsl:if test="Domicilio/@publicUid">uid=<xsl:value-of select="Domicilio/@publicUid"/>&amp;</xsl:if>target=<xsl:value-of select="Domicilio/@target"/>#<xsl:value-of select="Domicilio/@plano"/></xsl:attribute>Ver en el plano</a></xsl:if>
+                              <xsl:if test="Domicilio/@cuenta"><a class="dlink" href="/estado_cuenta/?{Domicilio/@cuenta}#{Domicilio/@plano}">Estado de cuenta</a></xsl:if>
                             </xsl:if>
                           </div>
                         </xsl:if>
-						<xsl:if test="not(Domicilio/@gestion)"><p>Completa cada sección para mantener vigentes los datos de seguridad y contacto.</p></xsl:if>
-					</div>
-				</div>
-				<div class="notice">
-					<div>
-						<strong>Información protegida.</strong> Los datos se usan para la administración y seguridad del coto.
-					</div>
-				</div>
-				<form id="domicilio-form" novalidate="novalidate">
+						<form id="domicilio-form" novalidate="novalidate">
 					<div class="workspace">
 						<nav class="tabs" role="tablist" aria-label="Información del domicilio">
 							<xsl:call-template name="tab">
@@ -181,21 +169,14 @@
 					</div>
 				</form>
 			</div>
-			<div class="actions">
-				<div class="actions-inner">
-					<span class="save-state" id="save-state"><xsl:choose><xsl:when test="Domicilio/@uid">Los cambios se conservan en el XML descargado.</xsl:when><xsl:otherwise>Los cambios se enlazan directamente al XML</xsl:otherwise></xsl:choose></span>
-					<div class="buttons">
-						<button type="button" class="btn secondary" onclick="actualizacionDomicilio.download()">
-							<span class="material-icons">download</span>Descargar XML
-						</button>
-						<xsl:if test="not(Domicilio/@uid)"><button type="button" class="btn primary" onclick="actualizacionDomicilio.save()">
-							<span class="material-icons">save</span>Guardar cambios
-						</button></xsl:if>
-					</div>
-				</div>
-			</div>
-		</div>
-	</xsl:template>
+			<xsl:if test="not(Domicilio/@uid)">
+                <div class="actions"><div class="actions-inner">
+                    <span id="save-state" role="status"/>
+                    <button type="button" class="btn primary" onclick="actualizacionDomicilio.save()">Guardar cambios</button>
+                </div></div>
+            </xsl:if>
+        </div>
+    </xsl:template>
 
 	<xsl:template name="tab">
 		<xsl:param name="id"/>
