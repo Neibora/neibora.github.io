@@ -521,6 +521,12 @@
 					if (canonical) history.replaceState(history.state,'',canonical.href);
 				}
 				selectAccount(matches[0]);
+				const home = matches[0];
+				const manage = picker.parentElement.querySelector('.manage-home');
+				if (manage && neiboraUid(home) && development === 'cantabria') {
+					manage.href = '/actualizacion_domicilio/#' + neiboraUid(home);
+					manage.hidden = false;
+				}
 				sourceState.textContent = 'Corte ' + (xmlDocument.querySelector('cartera').getAttribute('fecha-corte') || 'actual');
 				render(matches[0].getAttribute('id'));
 				return;
