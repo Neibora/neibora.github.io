@@ -61,7 +61,7 @@
 		const controller = new AbortController();
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
-		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateTagActions,
+		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,
 			fetchHome:(params,signal,payload)=>{
 				if(!active()||!session.id_token)throw Error('401');
 				const headers={Username:identity,Authentication:session.id_token};
@@ -218,8 +218,8 @@
 			message('Esperando confirmación…');
 			try {
 				const result=await request({...payload,solicitudId:crypto.randomUUID()});
-				const pending=result.pendiente===true || (payload.accion==='foto' && result.verificado!==true);
-				await load(pending?(payload.accion==='foto'?'Solicitud recibida. El dispositivo aún no confirmó el cambio.':'Solicitud recibida. El cambio sigue pendiente en Neibora.'):success);
+				const pending=result.pendiente===true || (payload.foto && result.verificado!==true && result.estadoFoto!=='registrada');
+				await load(pending?(payload.foto?(result.mensajeFoto||'Foto guardada en Neibora. El lector aún no confirmó el cambio.'):'Solicitud recibida. El cambio sigue pendiente en Neibora.'):success);
 			} catch (error) {
 				if (!active()) return;
 				if (error.message.startsWith('Tu cuenta')) {
@@ -301,7 +301,7 @@
 			parent.append(group);
 			return {group,selected:()=>checks.filter(c=>c.checked).map(c=>c.value)};
 		}
-		function edit(tipo,person,readOnly=false) {
+		function edit(tipo,person,readOnly=false,pick=false) {
 			const {form,footer,save}=editor(person?(readOnly?'Ficha de ':'Editar · ')+person.nombre:'Agregar persona','Guardar datos');
 			const layout=element('div','','person-layout');
 			const navigation=element('nav','','person-menu');
@@ -312,7 +312,7 @@
 			const sections=[];
 			function select(index){
 				if(index===2&&person)schedules?.attach(rules,person,showPhoto);
-				save.hidden=readOnly||index>1;
+				save.hidden=index>1||readOnly&&!canPhoto(person);
 				sections.forEach(({tab,pane},i)=>{
 					pane.hidden=i!==index;
 					tab.setAttribute('aria-pressed',String(i===index));
@@ -336,6 +336,13 @@
 			if(person?.esPropietario)roles.append(element('small','Propietario · Solo consulta','owner'));
 			const choices=roleFields(roles,person?rolesOf(person):[tipo],canClassify&&!readOnly);
 			roles.append(element('small','Marca Residente si vive aquí e Inquilino si renta la vivienda. Puedes marcar ambos.'));
+			let changedFields=false;
+			for(const pane of [personal,roles])pane.addEventListener('input',e=>{
+				if(!e.target.closest('.photo-editor'))changedFields=true;
+			});
+			const photoInput=photoEditor(person,save,readOnly);
+			if(readOnly)photoInput.box.updateSave=()=>save.hidden=personal.hidden||!canPhoto(person);
+			personal.append(photoInput.box);
 			const name=field(personal,'Nombre completo','nombre','text',person?.nombre);
 			name.required=true;
 			name.maxLength=100;
@@ -347,21 +354,12 @@
 			const rules=element('div','','person-rules');
 			const photoArea=element('div');
 			access.append(rules,photoArea);
-			let dirty=false;
-			form.addEventListener('input',()=>dirty=true);
-			function showPhoto(methods){
+			function showPhoto(){
 				photoArea.replaceChildren();
-				const method=methods.find(m=>m.campos.includes('foto')&&m.destinos.includes('persona'));
-				if(!method||!method.operaciones.length||!method.reglas)return;
-				const rights=data.permisos;
-				const action=(label,next)=>photoArea.append(button(label,()=>{
-					if(dirty)return message('Guarda los datos de la persona antes de continuar.',true);
-					next();
-				},'primary'));
-				photoArea.append(element('h5',method.etiqueta),element('p',person.fotoRegistrada?'Foto registrada.':person.puedeFoto?'Sin foto registrada.':'Sin registro facial verificado.'));
-				if(rights.fotos&&person.puedeFoto&&method.reglas.consentimiento===true&&method.operaciones.includes('foto'))action('Subir foto',()=>upload(person));
-				else if(rights.vincularFoto&&person.vinculoId&&method.operaciones.includes('vincularFoto'))action('Confirmar vínculo',()=>linkPhoto(person,true));
-				else if(rights.vincularFoto&&person.puedePrepararFoto&&method.operaciones.includes('prepararFoto'))action('Vincular registro',()=>linkPhoto(person,false));
+				const method=facial();
+				if(!method)return;
+				photoArea.append(element('h5',method.etiqueta),element('p',photoStatus(person)));
+				if(canPhoto(person))photoArea.append(button('Gestionar foto',()=>select(0)));
 			}
 			if(person)fiscal?.attach(details,person.id);
 			else{
@@ -370,14 +368,16 @@
 			}
 			form.append(footer);
 			if(readOnly){
-				personal.querySelectorAll('input').forEach(input=>input.readOnly=true);
-				form.onsubmit=event=>event.preventDefault();
+				personal.querySelectorAll('input[name]').forEach(input=>input.readOnly=true);
+				save.textContent='Guardar foto';
 				sections[0].tab.focus();
-				return;
-			}
-			name.focus();
+			}else name.focus();
+			if(pick)photoInput.pick();
 			form.onsubmit=event=>{
 				event.preventDefault();
+				if(save.hidden||!photoInput.ready())return;
+				const photoOnly=person&&photoInput.payload().foto&&!changedFields;
+				if(readOnly||photoOnly)return submit({accion:'foto',id:person.id,version:person.version,...photoInput.payload()},'Foto guardada.');
 				const values=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
 				if (!values.nombre){select(0);name.focus();return message('Escribe el nombre de la persona.',true);}
 				if(canClassify){
@@ -385,80 +385,132 @@
 					if(!values.roles.length && !person?.esPropietario){select(1);return message('Selecciona al menos un rol.',true);}
 					if(!person)tipo=values.roles.some(id=>['residente','ocupante','inquilino'].includes(id))?'residente':'contacto';
 				}
-				submit({accion:'guardar',tipo,...values,...(person?{id:person.id,version:person.version}:{})},'Datos guardados.');
+				submit({accion:'guardar',tipo,...values,...photoInput.payload(),...(person?{id:person.id,version:person.version}:{})},'Datos guardados.');
 			};
 		}
-		function upload(person) {
-			const {form,footer,save}=editor('Foto de '+person.nombre,'Enviar fotografía');
-			form.append(element('p','Elige una foto frontal y nítida de esta persona. Se enviará al lector de la vivienda.'));
-			const file=field(form,'Fotografía JPG o PNG de hasta 5 MB','foto','file');
+		function facial(){
+			return schedules.methods().find(m=>m.campos.includes('foto')&&m.destinos.includes('persona')&&m.operaciones.includes('foto')&&m.reglas?.consentimiento===true);
+		}
+		function canPhoto(person){
+			return facial() && data?.permisos.fotos===true && (person?person.puedeFoto===true:data.permisos.alta===true);
+		}
+		function photoStatus(person){
+			return person?.mensajeFoto||({
+				pendiente_vinculo:'Pendiente de verificar la identidad.',
+				pendiente_envio:'Pendiente de confirmación del lector.',
+				registrada:'Registro facial confirmado.',
+				no_disponible:'Registro facial no disponible.'
+			})[person?.estadoFoto]|| (person?.tieneFoto?'Foto guardada en Neibora.':'Sin foto en Neibora.');
+		}
+		function portrait(person){
+			const frame=element('span','','face-frame');
+			const initials=(person?.nombre||'').trim().split(/\s+/).slice(0,2).map(s=>s.charAt(0)).join('').toUpperCase();
+			frame.textContent=initials||'+';
+			frame.setAttribute('aria-hidden','true');
+			if(person?.tieneFoto && facial()){
+				const stop=new AbortController();
+				frame.cancel=()=>stop.abort();
+				context.fetchHome({foto:person.id},stop.signal).then(async response=>{
+					if(!response.ok||response.headers.get('content-type')?.split(';')[0]!=='image/jpeg')throw Error();
+					const blob=await response.blob();
+					if(!frame.isConnected||!active()||stop.signal.aborted||!facial())return;
+					const img=element('img');
+					const src=URL.createObjectURL(blob);
+					img.onload=img.onerror=()=>URL.revokeObjectURL(src);
+					img.alt='';
+					img.src=src;
+					frame.replaceChildren(img);
+				}).catch(()=>{frame.title='Vista previa no disponible';});
+			}
+			return frame;
+		}
+		function portraitColumn(person){
+			const box=element('span','','portrait-column');
+			box.refresh=()=>{
+				if(box.childElementCount && facial())return;
+				box.firstChild?.cancel?.();
+				box.replaceChildren();
+				box.hidden=!facial();
+				if(box.hidden)return;
+				box.append(portrait(person));
+				if(canPhoto(person))box.append(button(person.tieneFoto?'Cambiar foto':'Agregar foto',()=>{
+					edit(person.tipo,person,data.permisos.editar!==true||person.puedeEditar===false,true);
+				}));
+			};
+			box.refresh();
+			return box;
+		}
+		function photoEditor(person,save,readOnly){
+			const box=element('div','','photo-editor');
+			const file=element('input');
+			file.type='file';
 			file.accept='image/jpeg,image/png';
-			file.required=true;
-			const preview=element('img');
-			preview.alt='Foto seleccionada';
-			preview.hidden=true;
+			file.hidden=true;
+			file.setAttribute('aria-label','Fotografía JPG o PNG');
 			const consent=element('input');
 			consent.type='checkbox';
-			consent.required=true;
-			consent.onchange=()=>{save.disabled=!jpeg || !consent.checked;};
-			const label=element('label');
-			label.append(consent,' Confirmo que cuento con autorización para registrar esta fotografía para acceso facial.');
-			form.append(preview,label,footer);
-			save.disabled=true;
-			let jpeg;
+			let jpeg='',reading=false,invalid=false;
+			function validate(){
+				save.disabled=busy||reading||invalid||!!jpeg&&(!consent.checked||!canPhoto(person))||readOnly&&!jpeg;
+			}
+			consent.onchange=validate;
+			const pick=()=>{if(canPhoto(person)&&!reading)file.click();};
 			file.onchange=async()=>{
 				const current=file.files[0];
-				preview.hidden=save.disabled=true;
+				if(!current)return;
+				file.value='';
+				reading=true;
+				invalid=false;
+				jpeg='';
 				consent.checked=false;
-				jpeg=null;
 				message('');
-				if (!current) return;
-				try {
-					const value=await photo(current);
-					if (!form.isConnected || current!==file.files[0]) return;
-					preview.src=jpeg=value;
-					preview.hidden=false;
-					save.disabled=!consent.checked;
-				} catch {
-					if (form.isConnected && current===file.files[0]) message('No se pudo leer la foto. Selecciona un JPG o PNG de hasta 5 MB.',true);
+				render();
+				try{jpeg=await photo(current);}
+				catch{invalid=true;if(box.isConnected)message('No se pudo leer la foto. Selecciona un JPG o PNG de hasta 5 MB.',true);}
+				finally{reading=false;if(box.isConnected)render();}
+			};
+			function render(){
+				box.querySelector('.face-frame')?.cancel?.();
+				box.replaceChildren();
+				box.hidden=!facial();
+				if(box.hidden){validate();return;}
+				const tools=element('div','','photo-tools');
+				if(jpeg){
+					const preview=element('img','','face-preview');
+					preview.alt='Foto seleccionada';
+					preview.src=jpeg;
+					box.append(preview);
+				}else box.append(portrait(person));
+				box.append(tools);
+				if(canPhoto(person)){
+					const choose=button(reading?'Procesando…':jpeg||person?.tieneFoto?'Cambiar foto':'Agregar foto',pick);
+					choose.disabled=reading;
+					tools.append(file,choose);
+					if(invalid)tools.append(button('Continuar sin cambiar foto',()=>{invalid=false;message('');render();}));
+					if(jpeg){
+						tools.append(button('Descartar foto',()=>{jpeg='';consent.checked=false;render();}));
+						const label=element('label');
+						label.append(consent,' Autorizo el uso de esta foto para acceso facial. Al guardar se enviará al lector cuando se verifique la identidad.');
+						tools.append(label);
+					}else{
+						tools.append(element('small','Foto frontal · JPG o PNG hasta 5 MB'));
+						if(!reading&&person?.puedeEliminarFoto===true&&person.tieneFoto&&facial().operaciones.includes('eliminarFoto')){
+							tools.append(button('Eliminar foto',()=>{
+								if(!facial()?.operaciones.includes('eliminarFoto')||!confirm('¿Eliminar la foto local de Neibora? Se descartarán los cambios sin guardar en esta ficha.'))return;
+								submit({accion:'eliminarFoto',id:person.id,version:person.version,confirmar:true},'Foto local eliminada.');
+							},'danger'));
+						}
+					}
 				}
-			};
-			form.onsubmit=event=>{
-				event.preventDefault();
-				if (jpeg && consent.checked) submit({accion:'foto',id:person.id,version:person.version,consentimiento:true,foto:jpeg},'Foto confirmada por el lector.');
-			};
-		}
-		function linkPhoto(person,confirm) {
-			const {form,footer,save}=editor((confirm?'Confirmar vínculo de ':'Verificar tarjeta de ')+person.nombre,
-				confirm?'Vincular registro':'Comprobar tarjeta');
-			form.autocomplete='off';
-			let card;
-			if (confirm) {
-				form.append(element('p','Confirma que el registro verificado corresponde a esta persona. Después podrás subir la foto por separado.'));
-				const expires=new Date(person.vinculoVence);
-				if (Number.isFinite(+expires)) form.append(element('small','La propuesta vence el '+expires.toLocaleString('es-MX')));
-			} else {
-				form.append(element('p','Usa la tarjeta física del lector peatonal. No se admiten códigos QR ni tags vehiculares.'));
-				card=field(form,'Número de tarjeta física','tarjeta','text');
-				card.required=true;
-				card.inputMode='numeric';
-				card.pattern='[0-9]+';
-				card.autocomplete='off';
+				if(person&&!jpeg){
+					tools.append(element('small',photoStatus(person)));
+					if(person.estadoFoto==='registrada'&&!person.puedeEliminarFoto)tools.append(element('small','La baja del rostro en el lector aún no está disponible.'));
+				}
+				validate();
 			}
-			const label=element('label'),check=element('input');
-			check.type='checkbox';
-			check.required=true;
-			save.disabled=true;
-			check.onchange=()=>save.disabled=!check.checked;
-			label.append(check,' Verifiqué presencialmente la identidad de la persona y su tarjeta.');
-			form.append(label,footer);
-			form.onsubmit=event=>{
-				event.preventDefault();
-				if(!check.checked) return;
-				submit({id:person.id,version:person.version,verificadoPresencialmente:true,...(confirm?
-					{accion:'vincularFoto',vinculoId:person.vinculoId}:{accion:'prepararFoto',tarjeta:card.value.trim()})},
-					confirm?'Vínculo confirmado. Ya puedes consultar la disponibilidad de la foto.':'Tarjeta comprobada. Revisa y confirma el vínculo.');
-			};
+			box.refresh=render;
+			render();
+			return {box,pick,ready:()=>{validate();return !save.disabled;},payload:()=>jpeg?{foto:jpeg,consentimiento:true}:{}};
 		}
 		function expiresAt(tag){
 			if(!tag.estadoPermisos || !tag.fechaPermisos)return null;
@@ -478,7 +530,10 @@
 			return data?.permisos.administrador===true && data.permisos.asignarTag===true &&
 				schedules?.methods().some(m=>m.clave==='tag'&&m.campos.includes('tagId')&&m.destinos.includes('domicilio'));
 		}
-		function updateTagActions(){
+		function updateAccessActions(){
+			trigger.querySelectorAll('.portrait-column').forEach(box=>box.refresh());
+			const editor=panel.querySelector('.photo-editor');
+			if(editor && !busy){editor.refresh();editor.updateSave?.();}
 			const tools=tags.querySelector('.tools');
 			if(!tools)return;
 			const allowed=tagAllowed();
@@ -558,7 +613,7 @@
 				if(person.esPropietario===true)details.append(element('small','Propietario · Solo consulta','owner'));
 				if(person.relacion && !/^propietario$/i.test(person.relacion) && !initial.some(id=>[roleNames[id],id].some(name=>name.toLowerCase()===person.relacion.toLowerCase())))details.append(element('small',person.relacion));
 				details.append(element('small',[person.telefono,person.correo].filter(Boolean).join(' · ')));
-				row.append(details);
+				row.append(portraitColumn(person),details);
 				const enabled=rights.clasificar===true && person.puedeClasificar!==false;
 				const {group,selected}=roleFields(row,initial,enabled);
 				const actions=element('div','','person-actions');
@@ -602,7 +657,7 @@
 		controller.signal.addEventListener('abort',()=>clearTimeout(expiryTimer),{once:true});
 		function renderTags(){
 			clearTimeout(expiryTimer);
-			updateTagActions();
+			updateAccessActions();
 			const snapshot=data;
 			const next=Math.min(...data.tags.filter(t=>!expired(t)).map(expiresAt).filter(Number.isFinite));
 			if(Number.isFinite(next))expiryTimer=setTimeout(()=>{
