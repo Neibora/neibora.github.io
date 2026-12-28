@@ -388,7 +388,7 @@
 			const body=element('section');
 			const status=element('p','Consultando impacto…');
 			status.setAttribute('role','status');
-			body.append(element('h3','Baja del domicilio'),element('p','Solo se dará de baja la relación de inquilino en este domicilio. Se conservan la persona, sus demás domicilios y los tags de la vivienda. Esta acción no retira fotos ni modifica equipos.'),status);
+			body.append(element('h3','Baja del domicilio'),element('p','Se dará de baja al inquilino de este domicilio. Se conservarán sus demás domicilios y los tags de la vivienda.'),status);
 			view.append(heading,body);
 			const valid=()=>active()&&snapshot===data&&eligibleForDeparture(person)&&data.personas.includes(person)&&dialog.open&&view.open&&!abort.signal.aborted;
 			const dismiss=()=>{abort.abort();view.remove();};
@@ -594,7 +594,7 @@
 				if(!access.hidden)photoArea.append(photoInput.box);
 			}
 			if(eligibleForDeparture(person)){
-				personal.append(button('Revisar baja del domicilio',()=>{
+				personal.append(button('Dar de baja',()=>{
 					if(!active()||busy||!data?.personas.includes(person))return;
 					if(changedFields||photoInput.payload().foto)return message('Hay cambios sin guardar. Revisa la ficha antes de consultar la baja.',true);
 					previewDeparture(person);
