@@ -4,7 +4,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  if(!target)return
  const methods=()=>Array.isArray(current?.metodos)?current.metodos.filter(m=>
   m?.clave&&m.etiqueta&&Array.isArray(m.campos)&&Array.isArray(m.destinos)&&Array.isArray(m.operaciones)&&Array.isArray(m.puntos)):[]
- const assigned=(person,method)=>current?.accesos.some(a=>a.tipo===method.clave&&a.personaId===person.id)
+ const assigned=(person,method)=>current?.accesos.some(a=>!a.independiente&&a.tipo===method.clave&&a.personaId===person.id)
  const supported=m=>{
   const r=m.reglas
   if(!r||!Array.isArray(r.dias)||!r.dias.length||!r.dias.every(d=>Number.isInteger(d)&&d>=1&&d<=7))return false
@@ -13,11 +13,11 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   if(!['desde','hasta','horarios'].every(key=>m.campos.includes(key)))return false
   if(!r.zonaHoraria||!Number.isInteger(r.maxFranjas)||r.maxFranjas<1||(!photo&&(!r.nombreMax||!m.campos.includes('nombre')))||!(r.horaMin<r.horaMax))return false
   if(m.campos.includes('numero')&&!r.numeroMax)return false
-  return m.puntos.length===0 && m.campos.every(key=>['nombre','desde','hasta','horarios','activo','numero','tagId','foto','sinRestriccion'].includes(key))
+  return m.puntos.length===0 && m.campos.every(key=>['nombre','desde','hasta','horarios','activo','numero','tagId','foto','sinRestriccion','vigenciaDesde','vigenciaHasta','heredaHorario'].includes(key))
  }
  function options(person,item){
   const destination=person?'persona':'domicilio'
-  return methods().filter(m=>supported(m)&&m.destinos.includes(destination)&&
+  return methods().filter(m=>!fingerprint(m)&&supported(m)&&m.destinos.includes(destination)&&(!person||m.reglas.heredaHorario!==false)&&
     (item?m.clave===item.tipo&&m.operaciones.includes('editar'):!m.campos.includes('foto')&&m.operaciones.includes('alta')))
  }
  const days=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']
@@ -43,40 +43,171 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   modal?.close()
   target.replaceChildren()
   viewer?.host.replaceChildren()
+  viewer?.hours.replaceChildren()
  }
  signal.addEventListener('abort',reset,{once:true})
- function list(host,person=null,message=''){
+ const personHours=person=>current?.horariosPersonas?.find(h=>h.personaId===person.id)
+ const separate=item=>item.independiente===true
+ const personalItems=person=>current.accesos.filter(item=>item.personaId===person.id&&!separate(item))
+ const supportedForPerson=m=>supported(m)&&m.destinos.includes('persona')
+ function summary(rule){
+  if(rule?.conflicto)return 'Los horarios anteriores difieren. Se conservan hasta que administración resuelva el conflicto.'
+  if(rule?.sinRestriccion===true)return 'Sin restricción horaria'
+  if(!rule?.desde||!rule?.hasta||!rule.horarios?.length)return 'Horario no disponible'
+  return date(rule.desde)+' – '+date(rule.hasta)+' · '+describe(rule.horarios)
+ }
+ function validity(item){
+  if(!item.vigenciaDesde&&!item.vigenciaHasta)return ''
+  return [item.vigenciaDesde?'Desde '+date(item.vigenciaDesde):'',item.vigenciaHasta?'Hasta '+date(item.vigenciaHasta):''].filter(Boolean).join(' · ')
+ }
+ function status(item,method){
+  if(!item.activo)return 'En pausa'
+  const day=today(method.reglas.zonaHoraria)
+  if(item.vigenciaHasta&&item.vigenciaHasta<day)return 'Vencida'
+  if(item.vigenciaDesde&&item.vigenciaDesde>day)return 'Próxima'
+  return item.vigenteAhora===true?'Vigente ahora':item.vigenteAhora===false?'Fuera de horario':'Activa'
+ }
+ const fingerprint=m=>m.clave==='huella'&&m.destinos.includes('persona')&&m.operaciones.includes('consultar')
+ function printState(person){
+  const record=Array.isArray(current.huellas)&&current.huellas.find(h=>h.personaId===person.id)
+  return record?.registrada===true?'Registrada':record?.registrada===false?'Sin registro':'Sin datos'
+ }
+ let selectedDevice
+ function devices(host){
+  host.replaceChildren()
+  const available=methods().filter(m=>fingerprint(m)||m.clave==='tag'&&m.campos.includes('tagId')||supported(m))
+  if(!available.length){
+   host.append(element('small',current?'Sin dispositivos configurados.':'Catálogo no disponible.'))
+   return false
+  }
+  const labels=new Map([['tag','Tags vehiculares'],['qr','QR'],['llavero','Llaveros'],['facial','Rostros'],['huella','Huellas']])
+  const tabs=element('div','','device-options'),list=element('div','','device-list')
+  tabs.setAttribute('role','group')
+  tabs.setAttribute('aria-label','Tipo de dispositivo')
+  host.append(tabs,list)
+  const selected=available.find(m=>m.clave===selectedDevice)||available.find(m=>m.clave==='tag')||available[0]
+  selectedDevice=selected.clave
+  for(const m of available){
+   const tab=button(labels.get(m.clave)||m.etiqueta,()=>{
+    selectedDevice=m.clave
+    changed()
+    host.querySelector('[aria-pressed=true]')?.focus()
+   })
+   tab.setAttribute('aria-pressed',String(m===selected))
+   tabs.append(tab)
+  }
+  if(selected.clave==='tag')return true
+  const entries=[]
+  if(fingerprint(selected)){
+   for(const p of home().personas)entries.push([p.nombre,printState(p)])
+  }else{
+   for(const a of current.accesos.filter(a=>a.tipo===selected.clave)){
+    entries.push([[ownerOf(a),selected.campos.includes('foto')?'':a.nombre].filter(Boolean).join(' · '),
+     separate(a)?'Autorización independiente':status(a,selected)])
+   }
+   if(selected.campos.includes('foto'))for(const p of home().personas){
+    if(p.tieneFoto&&!assigned(p,selected))entries.push([p.nombre,'Foto guardada · Sin credencial personal'])
+   }
+  }
+  if(!entries.length)list.append(element('p','Sin registros.'))
+  for(const [label,state] of entries){
+   const row=element('div','','device-record')
+   row.append(element('strong',label),element('small',state))
+   list.append(row)
+  }
+  return false
+ }
+ function renderPerson(message=''){
+  if(!viewer?.host.isConnected)return
+  const {person,host,hours,go,extra}=viewer
+  host.replaceChildren()
+  hours.replaceChildren()
+  extra(methods())
+  const rule=personHours(person)
+  const methodsAvailable=methods().filter(supportedForPerson)
+  const items=personalItems(person)
+  const note=element('div','','inherited-hours')
+  note.append(element('strong','Horario de la persona'),element('small',summary(rule)),button('Ver horarios',go))
+  host.append(note)
+  if(message)for(const pane of [host,hours])pane.prepend(element('p',message,'notice'))
   const tools=element('div','','tools')
-  tools.append(element(person?'h5':'h2',person?'Credenciales':'Accesos programados'))
-  if(!person)tools.append(button('Actualizar accesos',()=>load()))
-  if(current.puedeGuardar&&options(person).length)tools.append(button('Nuevo acceso',e=>{e.stopPropagation();edit(person)},'primary'))
+  tools.append(element('h5','Credenciales'))
+  if(rule&&!rule.conflicto&&current.puedeGuardar===true&&options(person).length)
+   tools.append(button('Asignar credencial',e=>{e.stopPropagation();credentialEditor(person)},'primary'))
+  host.append(tools)
+  if(methods().some(fingerprint)){
+   const row=element('article','','credential-row')
+   row.append(element('strong','Huellas'),element('small',printState(person)))
+   host.append(row)
+  }
+  if(!methods().some(fingerprint)&&!methodsAvailable.length)host.append(element('p','Sin métodos disponibles.'))
+  if(rule){
+   hours.append(element('p',summary(rule),rule.conflicto?'notice error':'schedule-summary'))
+   if(!rule.conflicto&&current.puedeGuardarHorario===true&&rule.puedeEditar!==false&&scheduleRules())
+    hours.append(button('Editar horario',e=>{e.stopPropagation();edit(person,rule)},'primary'))
+   hours.append(element('p','Se aplica a las credenciales personales actuales y futuras. Se conservan sus pausas y vigencias.'))
+  }else hours.append(element('p','Horario no disponible para esta persona.'))
+  for(const item of items){
+   const method=methodsAvailable.find(m=>m.clave===item.tipo)
+   if(!method)continue
+   const row=element('article','','credential-row'),info=element('div')
+   const name=method.campos.includes('foto')?method.etiqueta:[method.etiqueta,item.nombre].filter(Boolean).join(' · ')
+   info.append(element('strong',name))
+   const tag=method.campos.includes('tagId')&&home().tags.find(t=>t.id===item.tagId)
+   if(tag)info.append(element('small',home().permisos.administrador&&tag.numero?String(tag.numero):tag.etiqueta))
+   if(method.campos.includes('numero')&&item.numero)info.append(element('small',item.numero))
+   if(validity(item))info.append(element('small',validity(item)))
+   info.append(element('small',item.heredaHorario?'Horario de la persona':summary(item)))
+   const state=element('small',status(item,method),'credential-state')
+   row.append(info,state)
+   const actions=element('span','','credential-actions')
+   if(rule&&current.puedeGuardar===true&&item.puedeEditar!==false&&method.operaciones.includes('editar')){
+    if(item.heredaHorario&&method.reglas.heredaHorario!==false&&!rule.conflicto&&!method.campos.includes('foto')){
+     actions.append(button('Editar',e=>{e.stopPropagation();credentialEditor(person,item)}))
+     if(method.operaciones.includes('reemplazar'))actions.append(button('Reemplazar',e=>{e.stopPropagation();credentialEditor(person,item,true)}))
+    }
+    if(method.operaciones.includes('desactivar')&&(item.activo||item.heredaHorario&&!rule.conflicto&&(!method.campos.includes('foto')||person.tieneFoto)))
+     actions.append(button(item.activo?'Desactivar':'Reactivar',()=>changeState(person,item,method),item.activo?'danger':''))
+   }
+   if(actions.childElementCount)row.append(actions)
+   host.append(row)
+   const line=element('div','','schedule-credential')
+   line.append(element('strong',name),element('small',[status(item,method),validity(item)].filter(Boolean).join(' · ')))
+   if(!item.heredaHorario||rule?.conflicto)line.append(element('small',summary(item)))
+   hours.append(line)
+  }
+  if(current.accesos.some(a=>a.personaId===person.id&&separate(a)))
+   for(const pane of [host,hours])pane.append(element('small','Los puntos con autorización independiente se administran por separado.'))
+ }
+ function list(host,message=''){
+  const tools=element('div','','tools')
+  tools.append(element('h2','Accesos sin persona'),button('Actualizar accesos',()=>load()))
+  if(current.puedeGuardar&&options(null).length)tools.append(button('Nuevo acceso',e=>{e.stopPropagation();edit(null)},'primary'))
   host.replaceChildren(tools)
   if(message)host.append(element('p',message,'notice'))
-  host.append(element('small','Solo se guardan las reglas. No se envían a los equipos.'))
-  const configured=methods().filter(m=>supported(m)&&m.destinos.includes(person?'persona':'domicilio'))
-  const items=current.accesos.filter(item=>(!person||item.personaId===person.id)&&configured.some(m=>m.clave===item.tipo))
-  if(!configured.length){host.replaceChildren(element('p','Sin métodos programables disponibles.'));return}
+  const configured=methods().filter(m=>supported(m)&&m.destinos.includes('domicilio')&&!m.campos.includes('foto'))
+  if(!configured.length){host.append(element('p','Sin métodos programables disponibles.'));return}
+  host.append(element('small','Invitados, eventos y proveedores tienen horario propio. Las reglas se guardan en Neibora.'))
+  const items=current.accesos.filter(item=>item.personaId==null&&!separate(item)&&configured.some(m=>m.clave===item.tipo))
   if(!items.length)host.append(element('p','Sin accesos programados.'))
   for(const item of items){
    const config=configured.find(m=>m.clave===item.tipo)
    const row=element('article'),info=element('div')
-   const facial=config.campos.includes('foto')
-   info.append(element('strong',facial?config.etiqueta:item.nombre+' · '+config.etiqueta))
+   info.append(element('strong',item.nombre+' · '+config.etiqueta))
    const tag=config.campos.includes('tagId')&&home().tags.find(t=>t.id===item.tagId)
    if(tag)info.append(element('small',home().permisos.administrador&&tag.numero?String(tag.numero):tag.etiqueta))
    if(config.campos.includes('numero')&&item.numero)info.append(element('small',item.numero))
-   if(!person)info.append(element('small',ownerOf(item)))
-   if(facial&&item.sinRestriccion===true)info.append(element('small','Sin restricción horaria'))
-   else info.append(element('small',date(item.desde)+' – '+date(item.hasta)),element('small',describe(item.horarios||[])))
-   row.append(info,element('small',!item.activo?'Pausado':item.hasta&&item.hasta<today(config.reglas.zonaHoraria)?'Vencido':facial&&item.sinRestriccion?'Habilitado':'Programado'))
-   if(current.puedeGuardar&&item.puedeEditar!==false&&options(person,item).length)row.append(button(facial?'Editar horario':'Editar regla',e=>{e.stopPropagation();edit(person,item)}))
+   info.append(element('small',summary(item)))
+   row.append(info,element('small',!item.activo?'Pausado':item.hasta&&item.hasta<today(config.reglas.zonaHoraria)?'Vencido':'Programado'))
+   if(current.puedeGuardar&&item.puedeEditar!==false&&options(null,item).length)row.append(button('Editar regla',e=>{e.stopPropagation();edit(null,item)}))
    host.append(row)
   }
+  if(current.accesos.some(separate))host.append(element('small','Los puntos con autorización independiente se administran por separado.'))
  }
  function render(message){
   if(!current)return
-  list(target,null,message)
-  if(viewer?.host.isConnected){list(viewer.host,viewer.person,message);viewer.extra(methods())}
+  list(target,message)
+  renderPerson(message)
  }
  async function load(message=''){
   if(!active()||!home()||read)return
@@ -85,7 +216,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   viewer?.extra([])
   const task=read=new AbortController()
   const hosts=[target]
-  if(viewer?.host.isConnected)hosts.push(viewer.host)
+  if(viewer?.host.isConnected)hosts.push(viewer.host,viewer.hours)
   for(const host of hosts)host.replaceChildren(element('p','Consultando accesos…'))
   try{
    const result=await fetchHome({accesos:1},task.signal)
@@ -101,28 +232,160 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    current=null
    changed()
    viewer?.extra([])
-   for(const host of new Set([...hosts,viewer?.host])){
+   for(const host of new Set([...hosts,viewer?.host,viewer?.hours])){
     if(!host?.isConnected)continue
     host.replaceChildren(element('p',['401','403'].includes(error.message)?'Tu cuenta no tiene permiso para consultar las reglas de acceso.':'No se pudieron consultar los accesos.'),button('Volver a consultar accesos',()=>load()))
    }
   }finally{if(task===read)read=null}
  }
- function attach(host,person,extra){
-  viewer={host,person,extra}
-  extra(methods())
-  if(current)list(host,person)
+ function attach(host,person,extra,hours,go){
+  viewer={host,person,extra,hours,go}
+  if(current)renderPerson()
+  else if(read){for(const pane of [host,hours])pane.replaceChildren(element('p','Consultando accesos…'))}
   else load()
  }
- function edit(person,item){
-  if(!active()||!home()||!current?.puedeGuardar)return
-  const choices=options(person,item)
+ function scheduleRules(){
+  const r=current?.reglasHorario
+  if(!r||!Array.isArray(r.dias)||!r.dias.length||!r.dias.every(d=>Number.isInteger(d)&&d>=1&&d<=7))return
+  if(r.zonaHoraria&&Number.isInteger(r.maxFranjas)&&r.maxFranjas>0&&r.horaMin<r.horaMax)return r
+ }
+ async function writeRule(payload){
+  const response=await fetchHome(null,signal,{...payload,confirmar:true,solicitudId:crypto.randomUUID()})
+  if(!response.ok)throw Error(String(response.status))
+  const result=await response.json()
+  if(result.ok!==true||!active())throw Error()
+ }
+ async function changeState(person,item,method){
+  if(!active()||!current?.puedeGuardar||!personalItems(person).includes(item))return
+  const text=item.activo?'Desactivar':'Reactivar'
+  if(!confirm('¿'+text+' '+method.etiqueta+' para esta persona en Neibora?'))return
+  const host=viewer.host
+  const controls=[...host.querySelectorAll('button')]
+  controls.forEach(b=>b.disabled=true)
+  try{
+   await writeRule({accion:'guardarAccesoProgramado',id:item.id,version:item.version,activo:!item.activo})
+   await load('Credencial '+(item.activo?'desactivada':'reactivada')+' en Neibora.')
+  }catch{
+   if(active())await load('No se confirmó el cambio. Verifica el estado de la credencial.')
+  }
+ }
+ function credentialEditor(person,item,replace=false){
+  const rule=personHours(person)
+  if(!active()||!current?.puedeGuardar||!rule||rule.conflicto)return
+  const choices=options(person,item).filter(m=>!m.campos.includes('foto')&&(!replace||m.operaciones.includes('reemplazar')))
   if(!choices.length)return
-  const facial=!!item&&choices[0].campos.includes('foto')
+  const dialog=modal=element('dialog','','home-panel schedule-editor credential-editor')
+  const header=element('header'),content=element('section'),form=element('form'),preview=element('div')
+  const close=button('Cerrar',()=>dialog.close())
+  const title=replace?'Reemplazar credencial':item?'Editar credencial':'Asignar credencial'
+  dialog.setAttribute('aria-label',title)
+  header.append(element('h2',title),close)
+  const notice=element('p','','notice error')
+  notice.setAttribute('role','alert')
+  const fail=text=>{notice.textContent=text;dialog.scrollTop=0}
+  const grid=element('div','','schedule-grid')
+  form.append(grid)
+  const type=field(grid,'Credencial','tipo','select')
+  choices.forEach(m=>type.add(new Option(m.etiqueta,m.clave)))
+  type.disabled=!!item
+  const name=field(grid,'Nombre del acceso','nombre','text',item?.nombre||'')
+  name.required=true
+  const tag=field(grid,'Tag del domicilio','tagId','select')
+  tag.add(new Option('Selecciona una tag',''))
+  for(const t of home().tags){
+   if(replace&&item.tagId===t.id)continue
+   tag.add(new Option(home().permisos.administrador&&t.numero?String(t.numero):t.etiqueta,t.id))
+  }
+  if(item&&!replace)tag.value=item.tagId||''
+  const number=field(grid,'Número de credencial','numero','text',replace?'':item?.numero||'')
+  number.inputMode='numeric'
+  const start=field(grid,'Vigencia desde (opcional)','vigenciaDesde','date',item?.vigenciaDesde||'')
+  const end=field(grid,'Vigencia hasta (opcional)','vigenciaHasta','date',item?.vigenciaHasta||'')
+  start.onchange=()=>{end.min=start.value}
+  start.onchange()
+  const note=element('p','','schedule-summary')
+  let method,busy=false
+  type.onchange=()=>{
+   method=choices.find(m=>m.clave===type.value)
+   name.maxLength=method.reglas.nombreMax
+   for(const [control,key] of [[number,'numero'],[tag,'tagId']]){
+    const shown=method.campos.includes(key)
+    control.parentElement.hidden=!shown
+    control.disabled=!shown||!!item&&!replace
+    control.required=shown&&!control.disabled
+   }
+   if(method.campos.includes('numero')){
+    number.maxLength=method.reglas.numeroMax
+    number.pattern='[0-9]{1,'+method.reglas.numeroMax+'}'
+   }
+   start.disabled=end.disabled=replace
+   note.textContent='Hereda el horario de la persona · '+summary(rule)
+  }
+  type.onchange()
+  const footer=element('footer'),review=element('button','Revisar credencial','primary')
+  review.type='submit'
+  footer.append(review)
+  form.append(note,element('small','La vigencia solo limita esta credencial. Los horarios se administran en la ficha de la persona.'),footer)
+  dialog.oncancel=e=>{if(busy)e.preventDefault()}
+  dialog.onclose=()=>{dialog.remove();if(modal===dialog)modal=null}
+  form.onsubmit=e=>{
+   e.preventDefault()
+   if(busy||!active()||rule!==personHours(person))return
+   if(!name.value.trim())return fail('Escribe un nombre para este acceso.')
+   if(start.value&&end.value&&end.value<start.value)return fail('Revisa la vigencia de la credencial.')
+   const payload={accion:'guardarAccesoProgramado',tipo:method.clave,personaId:person.id,nombre:name.value.trim(),
+    heredaHorario:true,activo:item?.activo??true,vigenciaDesde:start.value||null,vigenciaHasta:end.value||null}
+   if(item)Object.assign(payload,{id:item.id,version:item.version})
+   if(replace)payload.reemplazar=true
+   if(method.campos.includes('tagId'))payload.tagId=tag.value
+   if(method.campos.includes('numero')&&!number.disabled)payload.numero=number.value
+   const back=button('Corregir',()=>{form.hidden=false;preview.hidden=true;notice.textContent=''})
+   const save=button('Guardar credencial',async()=>{
+    if(busy||!active()||rule!==personHours(person))return
+    busy=back.disabled=save.disabled=close.disabled=true
+    try{
+     await writeRule(payload)
+     dialog.close()
+     await load('Credencial guardada en Neibora.')
+    }catch(error){
+     if(!active())return
+     busy=close.disabled=false
+     if(['400','422'].includes(error.message)){
+      back.disabled=false
+      fail('Revisa los datos y la vigencia de la credencial.')
+     }else{
+      dialog.close()
+      await load(error.message==='409'?'La credencial ya está asignada o cambió. Revisa el listado.':'No se pudo confirmar la operación. Revisa las credenciales.')
+     }
+    }
+   },'primary')
+   const actions=element('footer')
+   actions.append(back,save)
+   form.hidden=true
+   preview.hidden=false
+   const reference=payload.tagId?tag.selectedOptions[0]?.textContent:payload.numero
+   preview.replaceChildren(element('h3',payload.nombre),element('p',[person.nombre,method.etiqueta,reference].filter(Boolean).join(' · ')),
+    element('p',note.textContent),element('small',validity(payload)),element('small',(payload.activo?'':'La credencial seguirá en pausa. ')+'Solo se guardará en Neibora.'),actions)
+   dialog.scrollTop=0
+   back.focus()
+  }
+  content.append(notice,form,preview)
+  dialog.append(header,content)
+  document.body.append(dialog)
+  dialog.showModal()
+ }
+ function edit(person,item){
+  const personal=!!person
+  if(!active()||!home()||!current)return
+  if(personal&&(!current.puedeGuardarHorario||item!==personHours(person)||item.conflicto||!scheduleRules()))return
+  if(!personal&&(!current.puedeGuardar||item?.personaId||item?.independiente))return
+  const choices=personal?[]:options(null,item)
+  if(!personal&&!choices.length)return
   let method,rules
   const dialog=modal=element('dialog','','home-panel schedule-editor')
   const header=element('header'),content=element('section'),form=element('form'),preview=element('div')
   const close=button('Cerrar',()=>dialog.close())
-  const title=item?'Editar regla':'Nuevo acceso'
+  const title=personal?'Horario de la persona':item?'Editar regla':'Nuevo acceso'
   dialog.setAttribute('aria-label',title)
   header.append(element('h2',title),close)
   const notice=element('p','','notice error')
@@ -133,13 +396,15 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const credential=field(top,'Credencial','tipo','select')
   for(const config of choices)credential.add(new Option(config.etiqueta,config.clave))
   credential.disabled=!!item
+  credential.parentElement.hidden=personal
   const assignee=field(top,'Asignar a','personaId','select')
-  assignee.disabled=!!person
+  assignee.disabled=true
+  assignee.parentElement.hidden=true
   const name=field(top,'Nombre del acceso','nombre','text',item?.nombre||'')
-  name.required=!facial
-  name.parentElement.hidden=facial
-  name.disabled=facial
-  if(facial)name.value=item.nombre||choices[0].etiqueta
+  name.required=!personal
+  name.parentElement.hidden=personal
+  name.disabled=personal
+  if(personal)name.value='Horario de la persona'
   name.placeholder='Ej. Invitados de la fiesta'
   const tag=field(top,'Tag del domicilio','tagId','select')
   tag.add(new Option('Selecciona una tag',''))
@@ -192,9 +457,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   restricted.type='checkbox'
   restricted.checked=item?.sinRestriccion!==true
   toggle.append(restricted,' Restringir por días y horario')
-  toggle.hidden=!facial
+  toggle.hidden=!personal
   restricted.onchange=()=>{
-   const hide=facial&&!restricted.checked
+   const hide=personal&&!restricted.checked
    for(const input of [start,end]){
     input.disabled=hide
     input.parentElement.hidden=hide
@@ -205,7 +470,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   }
   const emptyHours=()=>({dias:[],inicio:rules.horaMin,fin:rules.horaMax})
   credential.onchange=()=>{
-   const next=choices.find(c=>c.clave===credential.value)
+   const next=personal?{campos:[],operaciones:[],reglas:scheduleRules()}:choices.find(c=>c.clave===credential.value)
    if(!next)return
    const first=!method
    method=next
@@ -213,9 +478,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    const assigned=first?(item?.personaId??person?.id??''):assignee.value
    assignee.replaceChildren()
    if(!person&&method.destinos.includes('domicilio'))assignee.add(new Option('Domicilio · Sin persona',''))
-   if(method.destinos.includes('persona'))for(const p of home().personas)assignee.add(new Option(p.nombre,p.id))
+   if(personal)assignee.add(new Option(person.nombre,person.id))
    assignee.value=assigned
-   if(!facial)name.maxLength=rules.nombreMax
+   if(!personal)name.maxLength=rules.nombreMax
    for(const [input,key] of [[number,'numero'],[tag,'tagId']]){
     const allowed=method.campos.includes(key)
     input.parentElement.hidden=!allowed
@@ -227,7 +492,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     number.maxLength=rules.numeroMax
    }
    enabled.hidden=!method.campos.includes('activo')||!method.operaciones.includes('desactivar')
-   if(first&&(!item||facial&&item.sinRestriccion))start.value=end.value=today(rules.zonaHoraria)
+   if(first&&(!item||personal&&item.sinRestriccion))start.value=end.value=today(rules.zonaHoraria)
    start.onchange=()=>{
     if(end.value<start.value)end.value=start.value
     end.min=start.value
@@ -253,6 +518,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   const review=element('button','Revisar regla','primary')
   review.type='submit'
   footer.append(review)
+  if(personal)form.prepend(element('p',person.nombre))
   form.append(toggle,schedules,add,enabled,limits,footer)
   let busy=false
   dialog.oncancel=e=>{if(busy)e.preventDefault()}
@@ -261,10 +527,10 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    e.preventDefault()
    if(!active()||busy)return
    if(!name.value.trim())return fail('Escribe un nombre para este acceso.')
-   if(name.value.trim().length>rules.nombreMax)return fail('Revisa la longitud del nombre.')
-   if((!facial||restricted.checked)&&start.value>end.value)return fail('Revisa las fechas de vigencia.')
+   if(!personal&&name.value.trim().length>rules.nombreMax)return fail('Revisa la longitud del nombre.')
+   if((!personal||restricted.checked)&&start.value>end.value)return fail('Revisa las fechas de vigencia.')
    if(assignee.selectedIndex<0)return fail('Selecciona una persona vigente o el domicilio.')
-   const unlimited=facial&&!restricted.checked
+   const unlimited=personal&&!restricted.checked
    const groups=unlimited?[]:[...schedules.children].map(box=>box.read())
    if(groups.some(hours=>!hours.length))return fail('Elige al menos un día en cada horario.')
    const hours=groups.flat().sort((a,b)=>a.dia-b.dia||a.inicio.localeCompare(b.inicio))
@@ -276,21 +542,18 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    }
    const day=new Date(start.value+'T00:00Z')
    const applicable=new Set()
-   for(let n=0;n<7&&day.toISOString().slice(0,10)<=end.value;n++,day.setUTCDate(day.getUTCDate()+1))applicable.add(day.getUTCDay()||7)
+   for(let n=0;!unlimited&&n<7&&day.toISOString().slice(0,10)<=end.value;n++,day.setUTCDate(day.getUTCDate()+1))applicable.add(day.getUTCDay()||7)
    if(hours.some(h=>!applicable.has(h.dia)))return fail('Hay días seleccionados fuera de la vigencia. Ajusta las fechas o los días.')
-   const type=credential.value
-   const payload={accion:'guardarAccesoProgramado',tipo:type,nombre:name.value.trim(),personaId:assignee.value||null,
-    tagId:method.campos.includes('tagId')?tag.value:null,numero:method.campos.includes('numero')&&!item?number.value:null,
-    desde:start.value,hasta:end.value,horarios:hours,activo:check.checked,confirmar:true,solicitudId:crypto.randomUUID()}
-   if(method.campos.includes('tagId')&&!tag.value)return fail('Selecciona una tag de esta vivienda.')
-   if(item)Object.assign(payload,{id:item.id,version:item.version})
-   if(facial){
-    payload.sinRestriccion=unlimited
-    if(unlimited){
-     delete payload.desde
-     delete payload.hasta
-     delete payload.horarios
-    }
+   let payload
+   if(personal){
+    payload={accion:'guardarHorarioPersona',personaId:person.id,version:item.version,sinRestriccion:unlimited,
+     desde:unlimited?null:start.value,hasta:unlimited?null:end.value,horarios:hours}
+   }else{
+    payload={accion:'guardarAccesoProgramado',tipo:credential.value,nombre:name.value.trim(),personaId:null,
+     tagId:method.campos.includes('tagId')?tag.value:null,numero:method.campos.includes('numero')&&!item?number.value:null,
+     desde:start.value,hasta:end.value,horarios:hours,activo:check.checked}
+    if(method.campos.includes('tagId')&&!tag.value)return fail('Selecciona una tag de esta vivienda.')
+    if(item)Object.assign(payload,{id:item.id,version:item.version})
    }
    const actions=element('footer')
    const back=button('Corregir',()=>{form.hidden=false;preview.hidden=true;notice.textContent=''})
@@ -298,12 +561,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     if(busy||!active())return
     busy=back.disabled=save.disabled=close.disabled=true
     try{
-     const response=await fetchHome(null,signal,payload)
-     if(!response.ok)throw Error(String(response.status))
-     const result=await response.json()
-     if(result.ok!==true||!active())throw Error()
+     await writeRule(payload)
      dialog.close()
-     await load('Regla guardada sin envío a equipos.')
+     await load(personal?'Horario actualizado.':'Regla guardada sin envío a equipos.')
     }catch(error){
      if(!active())return
      busy=close.disabled=false
@@ -323,9 +583,9 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    form.hidden=true
    preview.hidden=false
    const reference=method.campos.includes('tagId')?tag.selectedOptions[0].textContent:method.campos.includes('numero')?number.value:''
-   preview.replaceChildren(element('h3',payload.nombre),element('p',ownerOf(payload)),element('p',method.etiqueta+' '+reference),
+   preview.replaceChildren(element('h3',personal?title:payload.nombre),element('p',ownerOf(payload)),element('p',personal?'Las credenciales personales heredarán este horario.':method.etiqueta+' '+reference),
     element('p',unlimited?'Sin restricción horaria':date(payload.desde)+' – '+date(payload.hasta)),element('p',describe(hours)),
-    element('small',(payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
+    element('small',(personal?'Se conservarán las pausas y vigencias. ':payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
    dialog.scrollTop=0
    back.focus()
   }
@@ -335,5 +595,5 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   dialog.showModal()
  }
  root.querySelector('[data-tab="accesos"]').addEventListener('click',()=>load(),{signal})
- return {reset,attach,load,methods,assigned}
+ return {reset,attach,load,methods,assigned,devices}
 }

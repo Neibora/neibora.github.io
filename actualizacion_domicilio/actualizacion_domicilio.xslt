@@ -85,7 +85,7 @@
 								<xsl:call-template name="tab">
 									<xsl:with-param name="id">tags</xsl:with-param>
 									<xsl:with-param name="icon">sell</xsl:with-param>
-									<xsl:with-param name="label">Tags vehiculares</xsl:with-param>
+									<xsl:with-param name="label">Dispositivos</xsl:with-param>
 								</xsl:call-template>
 								<xsl:call-template name="tab">
 									<xsl:with-param name="id">eventos</xsl:with-param>

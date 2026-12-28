@@ -323,11 +323,11 @@
 			form.append(layout);
 			const sections=[];
 			function select(index){
-				if(index===2&&person)schedules?.attach(rules,person,showPhoto);
+				if((index===2||index===3)&&person)schedules?.attach(rules,person,showPhoto,hours,()=>select(3));
 				if(index===0)personal.insertBefore(photoInput.box,name.parentElement);
 				if(index===2&&person)photoArea.append(photoInput.box);
 				photoInput.box.querySelector('.photo-access')?.toggleAttribute('hidden',index===2);
-				save.hidden=index===3||index===2&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
+				save.hidden=index>=3||index===2&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
 				sections.forEach(({tab,pane},i)=>{
 					pane.hidden=i!==index;
 					tab.setAttribute('aria-pressed',String(i===index));
@@ -345,7 +345,7 @@
 				content.append(pane);
 				return pane;
 			}
-			const personal=section('Datos personales'),roles=section('Roles'),access=section('Accesos'),tax=section('Datos fiscales');
+			const personal=section('Datos personales'),roles=section('Roles'),access=section('Credenciales y dispositivos'),hoursPane=section('Horarios'),tax=section('Datos fiscales');
 			const canClassify=!person || (data.permisos.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles));
 			if(person?.esPropietario)roles.append(element('small','Propietario · Solo consulta','owner'));
 			const choices=roleFields(roles,person?rolesOf(person):[tipo],canClassify&&!readOnly);
@@ -356,7 +356,7 @@
 			});
 			const photoInput=photoEditor(person,save,readOnly,()=>select(2),()=>changedFields);
 			photoInput.box.updateSave=()=>{
-				save.hidden=!tax.hidden||!access.hidden&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
+				save.hidden=!tax.hidden||!hoursPane.hidden||!access.hidden&&!photoInput.payload().foto||readOnly&&!canPhoto(person);
 			};
 			personal.append(photoInput.box);
 			const name=field(personal,'Nombre completo','nombre','text',person?.nombre);
@@ -368,7 +368,9 @@
 			const details=element('div','','fiscal-detail');
 			tax.append(details);
 			const rules=element('div','','person-rules');
-			const photoArea=element('div');
+			const hours=element('div','','personal-hours');
+			hoursPane.append(hours);
+			const photoArea=element('div','','facial-credential');
 			access.append(rules,photoArea);
 			function showPhoto(){
 				photoArea.replaceChildren();
@@ -376,13 +378,14 @@
 				if(!method)return;
 				if(!schedules.assigned(person,method)){
 					photoArea.append(element('h5',method.etiqueta));
-					if(!person.tieneFoto&&method.campos.includes('sinRestriccion'))photoArea.append(element('p','La primera foto asigna el acceso sin restricción horaria en Neibora. Después puedes limitarlo aquí.'));
+					if(!person.tieneFoto&&canPhoto(person))photoArea.append(element('small','Asigna esta credencial al guardar la foto.'));
 				}
 				if(!access.hidden)photoArea.append(photoInput.box);
 			}
 			if(person)fiscal?.attach(details,person.id);
 			else{
-				rules.append(element('p','Guarda a la persona antes de consultar los métodos disponibles.'));
+				rules.append(element('p','Guarda a la persona para asignar credenciales.'));
+				hours.append(element('p','Guarda a la persona para definir su horario.'));
 				details.append(element('p','Primero guarda a la persona para registrar su RFC. Puedes importar la CSF o la CIF.'));
 			}
 			form.append(footer);
@@ -509,8 +512,8 @@
 					if(canPhoto(person)&&!editing)tools.append(button('Modificar',()=>{editing=true;render();}));
 				}
 				if(person){
-					const go=button('Accesos',access,'photo-access');
-					go.setAttribute('aria-label','Ver accesos de la persona');
+					const go=button('Credenciales',access,'photo-access');
+					go.setAttribute('aria-label','Ver credenciales de la persona');
 					go.hidden=!!box.closest('.person-pane')?.querySelector('.person-rules');
 					tools.append(go);
 				}
@@ -527,7 +530,7 @@
 						const label=element('label');
 						label.append(consent,' Autorizo el uso de esta foto para acceso facial. La foto se guardará en Neibora. El envío al lector está deshabilitado.');
 						tools.append(label);
-						if(facial().campos.includes('sinRestriccion'))tools.append(element('small','La primera foto asigna acceso facial sin restricción horaria en Neibora. Reemplazarla conserva las restricciones y pausas.'));
+						if(facial().campos.includes('sinRestriccion'))tools.append(element('small','El acceso facial hereda el horario de la persona. Reemplazar la foto conserva las restricciones y pausas.'));
 					}else{
 						tools.append(element('small','Foto frontal · JPG o PNG hasta 5 MB'));
 						if(!reading&&person?.puedeEliminarFoto===true&&person.tieneFoto&&facial().operaciones.includes('eliminarFoto')){
@@ -574,7 +577,14 @@
 			if(editor && !busy){editor.refresh();editor.updateSave?.();}
 			const tools=tags.querySelector('.tools');
 			if(!tools)return;
-			const allowed=tagAllowed();
+			let catalog=tags.querySelector('.device-catalog');
+			if(!catalog){
+				catalog=element('div','','device-catalog');
+				tools.after(catalog);
+			}
+			const showTags=schedules?.devices(catalog)===true;
+			tags.classList.toggle('other-device',!showTags);
+			const allowed=showTags&&tagAllowed();
 			tools.querySelector('.assign-tag')?.remove();
 			if(allowed)tools.append(button('Asignar nueva tag',assignTag,'primary assign-tag'));
 			for(const control of tags.querySelectorAll('.tag-switch')){
@@ -633,7 +643,7 @@
 					group.append(result);
 				}
 				const tools=element('div','','tools');
-				tools.append(element('h2',group===tags?'Tags vehiculares':group===vehicles?'Vehículos autorizados':'Personas'));
+				tools.append(element('h2',group===tags?'Dispositivos':group===vehicles?'Vehículos autorizados':'Personas'));
 				if (group===vehicles && rights.vehiculos===true && Array.isArray(data.vehiculos)) tools.append(button('Agregar vehículo',()=>editVehicle(),'primary'));
 				else if (group!==tags && group!==vehicles && rights.alta===true) tools.append(button('Agregar persona',()=>edit(roleNames.ocupante?'ocupante':'residente'),'primary'));
 				else tools.append(button('Actualizar',()=>load('',group===tags)));
