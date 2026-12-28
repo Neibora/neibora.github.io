@@ -3,7 +3,7 @@
 .home-panel {box-sizing:border-box;color:#192e37;background:#fff;font:15px/1.5 system-ui}
 dialog.home-panel {margin:auto;padding:0;width:min(560px,94vw);max-height:90dvh;overflow:auto;border:0;border-radius:18px;box-shadow:0 24px 90px #001c2c42}
 .home-panel .notice:empty {display:none}
-html:is([data-domicilio-tab=personas],[data-domicilio-tab=vehiculos],[data-domicilio-tab=tags]) .detalle-domicilio:has(.home-inline) .actions {display:none}
+html:is([data-domicilio-tab=eventos],[data-domicilio-tab=personas],[data-domicilio-tab=vehiculos],[data-domicilio-tab=tags]) .detalle-domicilio:has(.home-inline) .actions {display:none}
 .home-panel::backdrop {background:#09293391}
 .home-panel header,.home-panel footer,.home-panel article,.home-panel .tools {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
 .home-panel header {border-bottom:1px solid #e1eae8;padding:18px 22px;background:#f4f9f8}
@@ -43,7 +43,7 @@ html:is([data-domicilio-tab=personas],[data-domicilio-tab=vehiculos],[data-domic
 }
 
 @media(max-width:800px){
- .detalle-domicilio .tabs .tab[data-tab="tags"] {white-space:normal;line-height:1.2}
+ .detalle-domicilio .tabs .tab:is([data-tab="tags"],[data-tab="eventos"]) {white-space:normal;line-height:1.2}
 }
 #shell px-loader.home-loading,px-loader.home-loading {
  position:fixed;inset:0;z-index:1200;width:100%;height:100%;max-width:none;
@@ -70,3 +70,14 @@ px-loader.home-loading:focus-visible {outline:3px solid white;outline-offset:-6p
 @media(max-width:600px){.home-panel .person-actions{justify-content:flex-start}.person-row fieldset{width:100%}}
 
 #shell main:has(px-loader.home-loading){z-index:auto}
+
+.home-panel .source-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;margin:14px 0}
+.home-panel .source-summary>div {background:#f1f7f5;color:#095b50;padding:12px;border-radius:10px}
+.home-panel .event-filters {display:flex;gap:6px;flex-wrap:wrap;margin:16px 0}
+.home-panel .event-filters button {font-size:13px;padding:7px 10px}
+.home-panel .event-filters [aria-pressed=true] {background:#07594f;color:white}
+.home-panel .event-list article {font-size:14px;overflow-wrap:anywhere}
+.home-panel .event-list article span {flex:1}
+@media(max-width:800px){.detalle-domicilio .tabs:has([data-tab=eventos]) .tab:last-child{grid-column:1/-1}}
+
+.home-panel .source-summary small {overflow-wrap:anywhere}

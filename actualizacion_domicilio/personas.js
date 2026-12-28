@@ -43,6 +43,7 @@
 		const tags=root.querySelector('[data-grupo="tags"]');
 		if (!trigger || !vehicles || !tags) return;
 		const groups=[trigger,vehicles,tags];
+		const events=root.querySelector('[data-grupo="eventos"]');
 		const uuid = neiboraUid({uuid:trigger.dataset.vivienda});
 		const session = xover.session;
 		const identity = session.user_login;
@@ -62,6 +63,7 @@
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
 		const clear = () => {
 			controller.abort();
+			events?.replaceChildren();
 			dialog.remove();
 			dialog.replaceChildren();
 			for (const group of groups) group.replaceChildren();
@@ -75,21 +77,92 @@
 			notice.textContent = text;
 			if (text) dialog.scrollTop = 0;
 		}
-		async function request(payload,readSignal) {
+		async function request(payload,readSignal,history=false) {
 			if (!active()) throw Error('La sesión cambió.');
 			if (!session.id_token) throw Error('Tu cuenta requiere iniciar sesión nuevamente.');
 			const headers = {Username:identity,Authentication:session.id_token};
 			if (payload) headers['Content-Type']='application/json';
-			const response = await fetch(url, {method:payload?'POST':'GET',headers,cache:'no-store',redirect:'error',
+			const response = await fetch(history?url+'?eventos=1':url, {method:payload?'POST':'GET',headers,cache:'no-store',redirect:'error',
 				signal:AbortSignal.any([controller.signal,...(readSignal?[readSignal]:[]),AbortSignal.timeout(payload?120000:60000)]),
 				body:payload ? JSON.stringify(payload) : undefined});
-			if ([401,403].includes(response.status)) throw Error('Tu cuenta no tiene acceso a esta operación.');
+			if ([401,403].includes(response.status)) {
+				events?.replaceChildren();
+				throw Error('Tu cuenta no tiene acceso a esta operación.');
+			}
 			if (response.status===409) throw Error('Hay un cambio previo o un conflicto. Actualiza la ficha antes de continuar.');
 			if (response.status===413) throw Error('El archivo excede el tamaño permitido.');
 			if ([400,422].includes(response.status)) throw Error('Revisa los datos ingresados. El servidor rechazó la solicitud.');
 			const result = await response.json();
 			if (!response.ok || result.ok!==true || !active()) throw Error('No se pudo confirmar la operación.');
 			return result;
+		}
+		const sources=['Hikvision','ZKTeco'];
+		const eventTime=new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'medium',timeZone:'America/Mexico_City'});
+		const localTime=value=>value && Number.isFinite(Date.parse(value))?eventTime.format(new Date(value)):'Sin fecha';
+		const brand=value=>sources.find(name=>name.toLowerCase()===String(value).toLowerCase());
+		function showEvents(result){
+			const tools=element('div','','tools');
+			tools.append(element('h2','Eventos de acceso'),button('Actualizar eventos',readEvents));
+			const summary=element('div','','source-summary');
+			const filters=element('div','','event-filters');
+			const items=element('div','','event-list');
+			items.setAttribute('aria-live','polite');
+			const recent=result.eventos.filter(e=>brand(e.origen)).sort((a,b)=>Date.parse(b.fecha)-Date.parse(a.fecha)).slice(0,50);
+			for(const name of sources){
+				const source=result.fuentes.find(f=>brand(f.origen)===name);
+				const card=element('div');
+				card.append(element('strong',name),element('small',source?.mensaje||source?.estado||'Sin información del servidor'));
+				if(source?.ultimaSincronizacion)card.append(element('small','Sincronización · '+localTime(source.ultimaSincronizacion)));
+				summary.append(card);
+			}
+			function filter(name){
+				for(const btn of filters.children)btn.setAttribute('aria-pressed',String(btn.dataset.source===name));
+				items.replaceChildren();
+				for(const e of recent){
+					const origin=brand(e.origen);
+					if(name!=='Todos' && name!==origin)continue;
+					const row=element('article'), detail=element('div');
+					detail.append(element('strong',origin),element('small',localTime(e.fecha)));
+					row.append(detail,element('span',e.acceso||'Acceso'),element('strong',e.resultado||'Sin resultado'));
+					items.append(row);
+				}
+				if(!items.children.length)items.append(element('p','No hay eventos que se puedan mostrar con este filtro y los vínculos verificados de la vivienda.'));
+			}
+			for(const name of ['Todos',...sources]){
+				const btn=button(name,()=>filter(name));
+				btn.dataset.source=name;
+				filters.append(btn);
+			}
+			filter('Todos');
+			events.replaceChildren(tools,summary,element('small','Hasta 50 eventos recientes de esta vivienda · Hora del centro de México'),filters,items);
+		}
+		let loadingEvents=false;
+		async function readEvents(){
+			if(loadingEvents||!active())return;
+			loadingEvents=true;
+			const read=new AbortController();
+			const loader=homeSpinner('Consultando eventos…',()=>read.abort(),root);
+			events.replaceChildren();
+			try{
+				const result=await request(null,read.signal,true);
+				read.signal.throwIfAborted();
+				if(neiboraUid(result)!==uuid || !Array.isArray(result.eventos) || !Array.isArray(result.fuentes))throw Error();
+				showEvents(result);
+			}catch(error){
+				if(!active())return;
+				const denied=error.message.startsWith('Tu cuenta');
+				if(denied){
+					data=null;
+					for(const group of groups)group.replaceChildren(element('p',error.message,'notice error'));
+				}
+				events.replaceChildren(element('p',read.signal.aborted?'Consulta cancelada.':denied?error.message:'No fue posible consultar los eventos.','notice error'),button('Volver a consultar',readEvents));
+			}finally{
+				loader.remove();
+				loadingEvents=false;
+			}
+		}
+		if(events){
+			root.querySelector('[data-tab="eventos"]')?.addEventListener('click',readEvents,{signal:controller.signal});
 		}
 		function validate(result){
 			if (neiboraUid(result)!==uuid || !Array.isArray(result.personas) || !Array.isArray(result.tags) || !result.permisos) throw Error();
@@ -382,12 +455,24 @@
 				const match=/^(\d{4})-(\d{2})-(\d{2})/.exec(value||'');
 				return match?[match[3],match[2],match[1]].join('/'):null;
 			};
-			const dates=new Set(data.tags.map(t=>syncDate(t.fechaSincronizacion||data.fechaSincronizacion)));
-			const common=dates.size===1?[...dates][0]:null;
-			const incomplete=data.tags.some(t=>(t.estadoSincronizado??data.estadoSincronizado)==='incompleto');
-			if(data.tags.length){
-				const caption=(incomplete?'Sincronización incompleta':'Última sincronización del servidor')+(common?' · '+common:'');
-				tags.append(element('p',caption+(incomplete?'. La asignación al domicilio no confirma la autorización de acceso.':''),incomplete?'notice':'role-counts'));
+			const columns=[
+				['fechaInventario','Inventario','Sin fecha'],
+				['fechaAsignacion','Asignación','Sin fecha acreditada'],
+				['fechaPermisos','Permisos por canal','Sin datos confirmados']
+			];
+			const dates=tag=>columns.map(([key])=>syncDate(key==='fechaPermisos' && !(key in tag)?tag.fechaSincronizacion:tag[key]));
+			const common=new Set(data.tags.map(t=>JSON.stringify(dates(t)))).size===1;
+			if(common){
+				const summary=element('div','','source-summary');
+				dates(data.tags[0]).forEach((date,i)=>{
+					const card=element('div');
+					card.append(element('strong',columns[i][1]),element('small',date||columns[i][2]));
+					summary.append(card);
+				});
+				tags.append(summary);
+			}
+			if(data.tags.some(t=>(t.estadoSincronizado??data.estadoSincronizado)==='incompleto')){
+				tags.append(element('p','Sincronización incompleta de permisos. La asignación al domicilio no confirma la autorización de acceso.','notice'));
 			}
 			if (!data.tags.length) tags.append(element('p','No hay tags vinculados a esta vivienda.','tag-state'));
 			for (const tag of data.tags) {
@@ -395,15 +480,16 @@
 				const partial=(tag.estadoSincronizado??data.estadoSincronizado)==='incompleto';
 				const known=!partial && typeof tag.habilitado==='boolean' && !tag.pendiente && data.estadoTagsPendiente!==true;
 				details.append(element('strong',tag.etiqueta),element('small',known?(tag.habilitado?'Habilitado':'Deshabilitado'):'Sin estado sincronizado'));
-				const date=syncDate(tag.fechaSincronizacion||data.fechaSincronizacion);
-				if(!common && date)details.append(element('small','Sincronización · '+date));
+				if(!common)dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
 				if(tag.mensaje && data.estadoTagsPendiente!==true && !partial) details.append(element('small',tag.mensaje));
 				row.append(details);
 				if (known && rights.tags===true && tag.puedeCambiar===true) row.append(button(tag.habilitado?'Deshabilitar':'Habilitar',()=>changeTag(tag),tag.habilitado?'danger':'primary'));
 				tags.append(row);
 			}
 		}
-		load();
+		load().then(()=>{
+			if(events && data && document.documentElement.dataset.domicilioTab==='eventos')readEvents();
+		});
 		return clear;
 	}
 	let current,dispose;
