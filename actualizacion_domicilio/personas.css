@@ -7,6 +7,10 @@ html:is([data-domicilio-tab=eventos],[data-domicilio-tab=personas],[data-domicil
 .home-panel::backdrop {background:#09293391}
 .home-panel header,.home-panel footer,.home-panel article,.home-panel .tools {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
 .home-panel header {border-bottom:1px solid #e1eae8;padding:18px 22px;background:#f4f9f8}
+.home-panel>header.person-heading{position:sticky;top:0;z-index:5;flex-wrap:nowrap}
+.home-panel>header.person-heading div{min-width:0}
+.home-panel>header.person-heading button{flex:none;align-self:flex-start}
+@media(max-width:520px){.home-panel>header.person-heading{padding:12px 14px}.home-panel>header.person-heading h2{font-size:17px}}
 .home-panel header div,.home-panel article div {flex:1;min-width:140px;overflow-wrap:anywhere}
 .home-panel h2,.home-panel h3,.home-panel p {margin:0}
 .home-panel h2 {font-size:20px;color:#005a4f;font-weight:700}

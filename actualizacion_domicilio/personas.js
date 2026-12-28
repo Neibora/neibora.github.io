@@ -286,6 +286,8 @@
 			}
 		}
 		function editor(heading,action) {
+			header.classList.remove('person-heading');
+			title.firstElementChild.textContent='Personas y accesos';
 			const form=element('form');
 			const footer=element('footer');
 			const save=element('button',action,'primary');
@@ -394,6 +396,11 @@
 			const name=field(personal,'Nombre completo','nombre','text',person?.nombre);
 			name.required=true;
 			name.maxLength=100;
+			header.classList.add('person-heading');
+			panel.querySelector('h3').remove();
+			const showName=()=>{title.firstElementChild.textContent=name.value.trim()||person?.nombre||'Agregar persona';};
+			name.addEventListener('input',showName);
+			showName();
 			field(personal,'Teléfono','telefono','tel',person?.telefono).maxLength=25;
 			field(personal,'Correo electrónico','correo','email',person?.correo).maxLength=254;
 			form.addEventListener('invalid',()=>select(0),true);
