@@ -34,7 +34,7 @@
   e.preventDefault()
   current?.save()
  })
- window.homeAddress=({root,uuid,active,signal,fetchHome,element})=>{
+ window.homeAddress=({root,uuid,active,signal,url,element})=>{
   const group=root.querySelector('.address-fields')
   if(!group)return
   const fields=Object.fromEntries(keys.map(k=>[k,group.querySelector('[xo-slot="'+k+'"]')]))
@@ -51,10 +51,6 @@
   const values=()=>Object.fromEntries(keys.map(k=>[k,fields[k].value.trim()]))
   const changed=()=>baseline&&!same(baseline,values())
   const state=()=>!live()||!granted?'hidden':busy?'saving':changed()?'dirty':'clean'
-  function tell(text,error=false){
-   note.classList.toggle('error',error)
-   note.textContent=text
-  }
   function sync(){
    group.disabled=!granted||busy
    if(hint)hint.style.display=granted?'none':''
@@ -83,7 +79,7 @@
    granted=!!row
    if(row&&!busy){
     if(!changed())apply(row)
-    else if(row.version!==baseline.version)tell('El domicilio cambió. Revisa los datos antes de guardar.',true)
+    else if(row.version!==baseline.version)xo.dom.alert('El domicilio cambió. Revisa los datos antes de guardar.')
    }
    sync()
   }
@@ -104,32 +100,61 @@
    }
    busy=true
    sync()
-   tell('Guardando…')
-   try{
-    const response=await fetchHome(null,signal,serialize(uuid,pending),'POST')
-    if(!live())return
-    if([401,403].includes(response.status)){
-     granted=false
-     return tell('No tienes permiso para guardar este domicilio.',true)
+   note.textContent=''
+   let request,cancelled=false,timedOut=false
+   const cancel=()=>{
+    cancelled=true
+    request?.abort()
+   }
+   const loader=homeSpinner('Guardando…',cancel,root,'¿Cancelar la espera del guardado? El servidor podría haber recibido los cambios.')
+   signal.addEventListener('abort',cancel,{once:true})
+   async function send(body){
+    if(cancelled||!live())throw new DOMException('','AbortError')
+    if(!xo.session.id_token)throw new Response(null,{status:401})
+    const headers=new Headers({Accept:'application/json',Username:xo.session.user_login,Authentication:xo.session.id_token})
+    if(body)headers.set('Content-Type','application/xml; charset=utf-8')
+    request=new xo.Request(url,{headers,method:body?'POST':'GET',body,cache:'no-store',redirect:'error'})
+    // Un conflicto de versión requiere revisión, nunca reenvío automático.
+    request.settings.resumable=false
+    request.trackers.add(loader)
+    const timer=setTimeout(()=>{timedOut=true;request.abort()},30000)
+    try{
+     const data=await request.fetch()
+     if(cancelled||!live())throw new DOMException('','AbortError')
+     return data
+    }finally{
+     clearTimeout(timer)
+     request.trackers.delete(loader)
     }
-    if(response.status===409)return tell('La versión cambió. Actualiza el domicilio antes de guardar.',true)
-    if([400,422].includes(response.status))return tell('No se guardaron los cambios. Revisa los datos del domicilio.',true)
-    if(!response.ok)throw Error()
-    const ack=await response.json()
-    if(!live()||ack.ok!==true||ack.verificado!==true||neiboraUid(ack)!==uuid)throw Error()
-    const read=await fetchHome(null,signal)
-    if(!read.ok)throw Error()
-    const fresh=await read.json()
-    if(!live())return
+   }
+   try{
+    const ack=await send(serialize(uuid,pending))
+    if(!ack||ack.ok!==true||ack.verificado!==true||neiboraUid(ack)!==uuid||!ack.domicilio?.version)throw Error()
+    const fresh=await send()
     const saved=address(fresh)
-    if(!saved||!ack.domicilio?.version||ack.domicilio.version!==saved.version||fresh.ok!==true||neiboraUid(fresh)!==uuid||!same(saved,draft))throw Error()
+    if(!saved||ack.domicilio.version!==saved.version||fresh.ok!==true||neiboraUid(fresh)!==uuid||!same(saved,draft))throw Error()
     apply(saved)
     pending=null
-    tell('Cambios guardados.')
+    note.textContent='Cambios guardados.'
     root.dispatchEvent(new CustomEvent('domicilio-guardado',{bubbles:true,detail:{uuid,domicilio:saved}}))
-   }catch{
-    if(live())tell('No se pudo confirmar el guardado. Revisa el domicilio antes de reintentar.',true)
+   }catch(error){
+    if(!live()||cancelled)return
+    const status=error?.status
+    if(status===401||status===403)granted=false
+    if(status===401){window.portalUidLogin?.expired();return}
+    // XOver ya presenta los errores HTTP con mensaje en el evento failure.
+    if(status&&error.json?.message&&!xo.statusCodes.ignored.includes(status))return
+    const message=timedOut?'Se agotó el tiempo de espera. Comprueba si se guardaron los cambios.':
+     status===409?'La versión cambió. Actualiza el domicilio antes de guardar.':
+     status===403?'No tienes permiso para guardar este domicilio.':
+     status===400||status===422?'Revisa los datos del domicilio.':
+     status?'El servidor rechazó el guardado (HTTP '+status+').':
+     error?.name==='NetworkError'?'No se pudo conectar con el servidor.':
+     'No se pudo confirmar el guardado. Comprueba los datos antes de reintentar.'
+    xo.dom.alert(message)
    }finally{
+    signal.removeEventListener('abort',cancel)
+    loader.remove()
     busy=false
     if(live())sync()
    }
@@ -138,7 +163,7 @@
   const update=e=>{
    if(!live()||busy)return
    e.target.setCustomValidity?.('')
-   tell('')
+   note.textContent=''
    paint()
   }
   group.addEventListener('input',update,{signal})

@@ -7,7 +7,7 @@
  }
  const clave=()=>/^(?:[0-9]+|[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(buscar())?buscar().toLowerCase():null
  let currentRead
- window.homeSpinner=function(message,abort,host){
+ window.homeSpinner=function(message,abort,host,prompt='¿Cancelar la consulta en curso?'){
   const node=portalSpinner(message)
   node.classList.add('home-loading')
   node.tabIndex=0
@@ -16,7 +16,7 @@
   function cancel(event){
    event.preventDefault()
    event.stopImmediatePropagation()
-   if(node.isConnected && window.confirm('¿Cancelar la consulta en curso?'))abort()
+   if(node.isConnected && window.confirm(prompt))abort()
   }
   node.addEventListener('click',cancel,true)
   node.addEventListener('keydown',event=>{
