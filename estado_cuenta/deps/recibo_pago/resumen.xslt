@@ -19,7 +19,12 @@
 				<xsl:if test="not(@origen='cuenta') or Pago/@estatus"><dt>Estado</dt><dd><xsl:apply-templates select="Pago" mode="estatus"/></dd></xsl:if>
 				<xsl:for-each select="Pago/Aplicacion/Cuota">
 					<dt><xsl:if test="@domicilio"><xsl:value-of select="@domicilio"/> · </xsl:if><xsl:value-of select="concat(@concepto,' ',@periodo)"/></dt>
-					<dd><xsl:call-template name="money"><xsl:with-param name="v" select="@cubierto"/></xsl:call-template></dd>
+					<dd>
+						<xsl:call-template name="money"><xsl:with-param name="v" select="@cubierto"/></xsl:call-template>
+						<xsl:if test="@reclassIndex">
+							<button type="button" class="no-print reclass-action" data-reclass="{@reclassIndex}" aria-haspopup="dialog">Reclasificar</button>
+						</xsl:if>
+					</dd>
 				</xsl:for-each>
 			</dl>
 			<xsl:call-template name="remanentes"/>

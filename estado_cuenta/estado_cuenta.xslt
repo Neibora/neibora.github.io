@@ -133,9 +133,6 @@
 												<td class="amount"><xsl:value-of select="format-number($balance,'$#,##0.00;($#,##0.00)','mx')"/></td>
 												<td class="reference">
 													<xsl:value-of select="@referencia"/>
-													<xsl:if test="self::movimiento and @reclassIndex">
-														<button class="no-print reclass-action" type="button" data-reclass="{@reclassIndex}" aria-haspopup="dialog">Reclasificar</button>
-													</xsl:if>
 												</td>
 											</tr>
 										</xsl:for-each>

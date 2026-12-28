@@ -246,16 +246,10 @@
 			}
 		}
 
-		const applications = [];
 		function indexPayments() {
 			const listed = new Set();
 			for (const line of xmlDocument.querySelectorAll('periodo > ingresos > partida > movimiento')) {
-				line.removeAttribute('reclassIndex');
 				if (!(Number(attr(line,'monto')) > 0)) continue;
-				if (!demo && attr(line,'aplicacionId') && neiboraUid(xmlDocument.querySelector('cartera > lote')) &&
-					xmlDocument.querySelector('estado-resultados > reclasificacion')) {
-					line.setAttribute('reclassIndex', applications.push(line)-1);
-				}
 				const reference = attr(line,'referencia');
 				const date = attr(line,'fecha');
 				const uid = attr(line,'pagoUid') || attr(line,'uidPago');
@@ -373,6 +367,10 @@
 				row.setAttribute('domicilio', homes.size === 1 ? address : attr(line,'lote'));
 				row.setAttribute('concepto', attr(line,'concepto') || 'Abono');
 				row.setAttribute('cubierto', attr(line,'monto'));
+				if (!demo && attr(line,'aplicacionId') && neiboraUid(xmlDocument.querySelector('cartera > lote')) &&
+					xmlDocument.querySelector('estado-resultados > reclasificacion')) {
+					row.setAttribute('reclassIndex', allocation.childElementCount-1);
+				}
 				if (attr(line,'periodoAplicado')) row.setAttribute('periodo',attr(line,'periodoAplicado'));
 				cents += Math.round(Number(attr(line,'monto'))*100);
 			}
@@ -385,7 +383,7 @@
 
 		async function loadReceiptViews() {
 			const [summary, full] = await Promise.all(['resumen','recibo_pago'].map(async name =>
-				parse(await fetchText('/estado_cuenta/deps/recibo_pago/' + name + '.xslt'), name)));
+				parse(await fetchText('/estado_cuenta/deps/recibo_pago/' + name + '.xslt?v=261228_recibo'), name)));
 			// El polyfill transforma de forma síncrona, pero carga xsl:import en segundo plano.
 			// Resolvemos las plantillas compartidas antes del primer render.
 			const ns = 'http://www.w3.org/1999/XSL/Transform';
@@ -448,6 +446,9 @@
 					const fragment = views[Number(full)].transformToFragment(model,document);
 					if (!fragment?.firstElementChild) throw Error('Vista de recibo vacía');
 					view.replaceChildren(fragment);
+					for (const button of view.querySelectorAll('.receipt-summary [data-reclass]')) {
+						button.onclick = () => reclassify(lines[button.dataset.reclass]);
+					}
 					appendDocuments(view,lines);
 					if (demo) view.prepend('DEMOSTRACIÓN · SIN VALIDEZ');
 					dialog.classList.toggle('full-document', full);
@@ -474,11 +475,6 @@
 			const statement = host.querySelector('.account-app');
 			if (!statement) throw Error('No hay estado de cuenta disponible.');
 			statement.addEventListener('click', event => {
-				const action = event.target.closest('[data-reclass]');
-				if (action) {
-					event.stopPropagation();
-					return reclassify(applications[action.dataset.reclass]);
-				}
 				const link = event.target.closest('a[data-receipt]');
 				if (!link) return;
 				event.preventDefault();
@@ -503,7 +499,7 @@
 					matches.length !== 1 || !matches[0].getAttribute('id')) {
 					throw new Error('No se encontró una cuenta única para este domicilio en la cartera autorizada.');
 				}
-				if (legacyUid) {
+				if ((legacyUid || !uid) && neiboraUid(matches[0])) {
 					const canonical = address(matches[0]);
 					if (canonical) history.replaceState(history.state,'',canonical.href);
 				}
@@ -548,7 +544,7 @@
 
 		Promise.all([
 			loadPortfolio(),
-			fetchText("estado_cuenta.xslt?v=261228_reclasificar")
+			fetchText("estado_cuenta.xslt?v=261228_recibo")
 		]).then(function (sources) {
 			if (!host.isConnected) return;
 			if (!sources[0]) {
