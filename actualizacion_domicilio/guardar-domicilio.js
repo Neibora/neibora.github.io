@@ -15,6 +15,83 @@
   return new XMLSerializer().serializeToString(doc)
  }
  let current
+ const ns={state:xo.spaces.state,initial:'http://panax.io/state/initial',prev:'http://panax.io/state/previous'}
+ for(const prefix of ['initial','prev'])xo.spaces[prefix]??=ns[prefix]
+ const models=new WeakMap()
+ const attrs=node=>new Map([...node.attributes].filter(a=>!a.namespaceURI).map(a=>[a.name,a.value]))
+ function mark(node,prefix,key,value){
+  const uri=ns[prefix]
+  if(value==null)node.removeAttributeNS(uri,key)
+  else if(node.getAttributeNS(uri,key)!==value)node.setAttributeNS(uri,prefix+':'+key,value)
+ }
+ // Las bajas quedan fuera del árbol visible. La misma ficha puede volver a renderizarse.
+ function track(model){
+  if(models.has(model))return models.get(model)
+  const rows='Domicilio,Contactos > Contacto,Residentes > Residente,Mascotas > Mascota,Vehiculos > Vehiculo,Emergencia,Preferencias,Notas'
+  const original=new Map([...model.querySelectorAll(rows)].map(row=>[row,attrs(row)]))
+  const deleted=new Set()
+  const added=new Set()
+  const dirty=new Set()
+  function reconcile(row,key,old){
+   const start=original.get(row)
+   if(!start)return
+   const address=row.localName==='Domicilio'
+   const value=address?(row.getAttribute(key)??'').trim():row.getAttribute(key)
+   const first=start.get(key)??null
+   if(value===first){
+    mark(row,'initial',key,null)
+    mark(row,'prev',key,null)
+   }else{
+    mark(row,'initial',key,first??'')
+    mark(row,'prev',key,old??'')
+   }
+   flag(row)
+  }
+  function flag(row){
+   const changed=added.has(row)||deleted.has(row)||[...row.attributes].some(a=>a.namespaceURI===ns.initial)
+   if(changed)dirty.add(row)
+   else dirty.delete(row)
+   mark(row,'state','dirty',changed?'true':null)
+   mark(model,'state','dirty',dirty.size?'true':null)
+  }
+  function structure(){
+   const present=new Set(model.querySelectorAll(rows))
+   for(const row of new Set([...original.keys(),...added,...present])){
+    const exists=present.has(row)
+    if(!exists&&original.has(row))deleted.add(row)
+    else deleted.delete(row)
+    if(exists&&!original.has(row))added.add(row)
+    else added.delete(row)
+    mark(row,'state','new',added.has(row)?'true':null)
+    mark(row,'state','delete',deleted.has(row)?'true':null)
+    flag(row)
+   }
+  }
+  // El evento change de XOver no siempre conserva el atributo cuando ya fue retirado.
+  const observer=new MutationObserver(records=>{
+   if(records.some(r=>r.type==='childList')){structure();paint()}
+   for(const r of records){
+    if(r.type!=='attributes'||r.attributeNamespace)continue
+    const row=r.target,key=r.attributeName
+    if(!original.has(row)||row.localName==='Domicilio'&&!keys.includes(key))continue
+    if(row.getAttribute(key)!==r.oldValue)reconcile(row,key,r.oldValue)
+    if(row===current?.row)current.reflect(key)
+   }
+  })
+  observer.observe(model,{attributes:true,attributeOldValue:true,childList:true,subtree:true})
+  const tracker={deleted,accept(row,data){
+   this.baseline=data
+   original.set(row,attrs(row))
+   for(const key of keys){
+    mark(row,'initial',key,null)
+    mark(row,'prev',key,null)
+   }
+   flag(row)
+  }}
+  models.set(model,tracker)
+  return tracker
+ }
+ xo.listener.on('change::Domicilio/@state:dirty',()=>paint())
  function paint(target=document){
   const state=current?.state()||'hidden'
   for(const button of target?.querySelectorAll?.('[data-home-save]')||[]){
@@ -39,6 +116,10 @@
   if(!group)return
   const fields=Object.fromEntries(keys.map(k=>[k,group.querySelector('[xo-slot="'+k+'"]')]))
   if(keys.some(k=>!fields[k]))return
+  const model=xo.stores['#vista-domicilios'].document.documentElement
+  const row=model.querySelector(':scope > Domicilio')
+  if(!row||neiboraUid(row)!==uuid)return
+  const changes=track(model)
   const note=element('output','','address-feedback')
   note.setAttribute('role','status')
   const hint=group.nextElementSibling
@@ -46,11 +127,11 @@
   for(const [key,max] of Object.entries({calle:255,numero:20,interior:20,codigoPostal:5}))fields[key].maxLength=max
   fields.codigoPostal.pattern='[0-9]{5}'
   fields.codigoPostal.inputMode='numeric'
-  let baseline,granted=false,busy=false,pending
+  let baseline=changes.baseline,granted=false,busy=false,pending
   const live=()=>active()&&group.isConnected&&current===editor
-  const values=()=>Object.fromEntries(keys.map(k=>[k,fields[k].value.trim()]))
-  const changed=()=>baseline&&!same(baseline,values())
-  const state=()=>!live()||!granted?'hidden':busy?'saving':changed()?'dirty':'clean'
+  const values=()=>Object.fromEntries(keys.map(k=>[k,(row.getAttribute(k)??'').trim()]))
+  const changed=()=>baseline&&row.hasAttributeNS(ns.state,'dirty')
+  const state=()=>!live()||!granted||row.parentNode!==model?'hidden':busy?'saving':changed()?'dirty':'clean'
   function sync(){
    group.disabled=!granted||busy
    if(hint)hint.style.display=granted?'none':''
@@ -62,16 +143,22 @@
       !row?.version||keys.some(k=>!Object.hasOwn(row,k)))return null
    return {...Object.fromEntries(keys.map(k=>[k,String(row[k]??'').trim()])),version:row.version}
   }
-  function apply(row){
-   baseline=row
-   for(const k of keys){
+  function reflect(k){
+    if(!live()||!baseline)return
+    const value=row.getAttribute(k)??''
     const field=fields[k]
     if(field.tagName==='SELECT'&&![...field.options].some(o=>!o.value))field.add(new Option('Seleccionar…',''),0)
-    if(field.tagName==='SELECT'&&![...field.options].some(o=>o.value===row[k])){
-     field.add(new Option(row[k]||'Seleccionar…',row[k]),0)
-    }
-    field.value=row[k]
+    if(field.tagName==='SELECT'&&![...field.options].some(o=>o.value===value))field.add(new Option(value,value),0)
+    if(field.value!==value){field.value=value;field.setCustomValidity('')}
+    paint()
+  }
+  function apply(data){
+   baseline=data
+   for(const k of keys){
+    if(row.getAttribute(k)!==data[k])row.setAttribute(k,data[k])
+    reflect(k)
    }
+   changes.accept(row,data)
   }
   function receive(data){
    if(!live())return
@@ -79,7 +166,10 @@
    granted=!!row
    if(row&&!busy){
     if(!changed())apply(row)
-    else if(row.version!==baseline.version)xo.dom.alert('El domicilio cambió. Revisa los datos antes de guardar.')
+    else{
+     keys.forEach(reflect)
+     if(row.version!==baseline.version)xo.dom.alert('El domicilio cambió. Revisa los datos antes de guardar.')
+    }
    }
    sync()
   }
@@ -159,9 +249,12 @@
     if(live())sync()
    }
   }
-  const editor=current={state,save}
+  const editor=current={state,save,row,reflect}
   const update=e=>{
    if(!live()||busy)return
+   const key=e.target.getAttribute('xo-slot')
+   if(!granted||!keys.includes(key))return
+   if(row.getAttribute(key)!==e.target.value)row.setAttribute(key,e.target.value)
    e.target.setCustomValidity?.('')
    note.textContent=''
    paint()
@@ -183,4 +276,5 @@
   sync()
   return {receive}
  }
+ window.homeAddress.deleted=model=>[...(models.get(model)?.deleted||[])]
 })()
