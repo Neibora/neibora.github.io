@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ActualizacionDomicilio>
+ <Configuracion>
+		<Campos grupo="domicilio">
+			<Campo nodo="Domicilio" atributo="calle" etiqueta="Calle o circuito" tipo="text" requerido="1"/>
+			<Campo nodo="Domicilio" atributo="numero" etiqueta="Número exterior" tipo="text" requerido="1"/>
+			<Campo nodo="Domicilio" atributo="interior" etiqueta="Interior" tipo="text"/>
+			<Campo nodo="Domicilio" atributo="codigoPostal" etiqueta="Código postal" tipo="text"/>
+			<Campo nodo="Domicilio" atributo="tipo" etiqueta="Tipo de vivienda" tipo="catalogo" catalogo="tiposVivienda"/>
+			<Campo nodo="Domicilio" atributo="estatus" etiqueta="Estatus" tipo="catalogo" catalogo="estatusVivienda"/>
+		</Campos>
+		<Campos grupo="contacto">
+			<Campo atributo="foto" etiqueta="Foto para acceso facial" tipo="foto"/>
+			<Campo atributo="nombre" etiqueta="Nombre completo" tipo="text" requerido="1"/>
+			<Campo atributo="tipo" etiqueta="Tipo de contacto" tipo="catalogo" catalogo="tiposContacto"/>
+			<Campo atributo="reside" etiqueta="¿Reside en la vivienda?" tipo="catalogo" catalogo="siNo"/>
+			<Campo atributo="telefono" etiqueta="Teléfono / WhatsApp" tipo="tel" requerido="1"/>
+			<Campo atributo="correo" etiqueta="Correo electrónico" tipo="email"/>
+			<Campo atributo="medioPreferido" etiqueta="Medio preferido" tipo="catalogo" catalogo="mediosContacto"/>
+		</Campos>
+		<Campos grupo="residente">
+			<Campo atributo="nombre" etiqueta="Nombre completo" tipo="text" requerido="1"/>
+			<Campo atributo="parentesco" etiqueta="Parentesco o relación" tipo="text"/>
+			<Campo atributo="fechaNacimiento" etiqueta="Fecha de nacimiento" tipo="date"/>
+			<Campo atributo="telefono" etiqueta="Teléfono" tipo="tel"/>
+			<Campo atributo="correo" etiqueta="Correo electrónico" tipo="email"/>
+			<Campo atributo="biometrico" etiqueta="Registro biométrico autorizado" tipo="catalogo" catalogo="siNo"/>
+			<Campo atributo="foto" etiqueta="Fotografía para biométricos" tipo="foto"/>
+		</Campos>
+		<Campos grupo="mascota">
+			<Campo atributo="nombre" etiqueta="Nombre" tipo="text" requerido="1"/>
+			<Campo atributo="especie" etiqueta="Especie" tipo="catalogo" catalogo="especiesMascota" requerido="1"/>
+			<Campo atributo="raza" etiqueta="Raza" tipo="text"/>
+			<Campo atributo="color" etiqueta="Color / señas particulares" tipo="text"/>
+			<Campo atributo="identificacion" etiqueta="Placa o identificación" tipo="text"/>
+			<Campo atributo="responsable" etiqueta="Residente responsable" tipo="relacion" relacion="Residentes/Residente"/>
+			<Campo atributo="foto" etiqueta="Fotografía" tipo="foto"/>
+		</Campos>
+		<Campos grupo="vehiculo">
+			<Campo atributo="placas" etiqueta="Placas" tipo="text" requerido="1"/>
+			<Campo atributo="tipo" etiqueta="Tipo" tipo="catalogo" catalogo="tiposVehiculo"/>
+			<Campo atributo="marca" etiqueta="Marca" tipo="text"/>
+			<Campo atributo="modelo" etiqueta="Modelo / año" tipo="text"/>
+			<Campo atributo="color" etiqueta="Color" tipo="text"/>
+			<Campo atributo="tag" etiqueta="Tag de acceso" tipo="text"/>
+			<Campo atributo="propietario" etiqueta="Propietario / contacto responsable" tipo="relacion" relacion="Contactos/Contacto" ancho="full"/>
+			<Campo atributo="foto" etiqueta="Fotografía" tipo="foto"/>
+		</Campos>
+		<Campos grupo="preferencias">
+			<Campo nodo="Emergencia" atributo="nombre" etiqueta="Contacto de emergencia" tipo="text"/>
+			<Campo nodo="Emergencia" atributo="telefono" etiqueta="Teléfono" tipo="tel"/>
+			<Campo nodo="Emergencia" atributo="relacion" etiqueta="Relación" tipo="text"/>
+			<Campo nodo="Preferencias" atributo="canal" etiqueta="Canal preferido" tipo="catalogo" catalogo="mediosContacto"/>
+			<Campo nodo="Notas" atributo="value" etiqueta="Observaciones" tipo="textarea" ancho="full" ayuda="Incluye indicaciones de acceso, necesidades de apoyo o cambios relevantes."/>
+		</Campos>
+		<Catalogos>
+			<Catalogo id="siNo"><Opcion valor="Sí"/><Opcion valor="No"/></Catalogo>
+			<Catalogo id="tiposVivienda"><Opcion valor="Casa"/><Opcion valor="Departamento"/><Opcion valor="Terreno"/><Opcion valor="Local"/></Catalogo>
+			<Catalogo id="estatusVivienda">
+				<Opcion valor="Habitada"/>
+				<Opcion valor="Deshabitada"/>
+				<Opcion valor="En obra"/>
+				<Opcion valor="En renta"/>
+				<Opcion valor="En venta"/>
+			</Catalogo>
+			<Catalogo id="tiposContacto"><Opcion valor="Propietario"/><Opcion valor="Copropietario"/><Opcion valor="Administrador"/></Catalogo>
+			<Catalogo id="mediosContacto"><Opcion valor="WhatsApp"/><Opcion valor="Correo"/><Opcion valor="Llamada"/></Catalogo>
+			<Catalogo id="especiesMascota"><Opcion valor="Perro"/><Opcion valor="Gato"/><Opcion valor="Ave"/><Opcion valor="Otra"/></Catalogo>
+			<Catalogo id="tiposVehiculo"><Opcion valor="Automóvil"/><Opcion valor="Motocicleta"/><Opcion valor="Camioneta"/><Opcion valor="Otro"/></Catalogo>
+		</Catalogos>
+	</Configuracion>
+ <Domicilio calle="" numero="" interior="" codigoPostal="" tipo="" estatus=""/>
+ <Contactos/><Residentes/><Mascotas/><Vehiculos/>
+ <Emergencia nombre="" telefono="" relacion=""/><Preferencias canal=""/><Notas value=""/>
+</ActualizacionDomicilio>

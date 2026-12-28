@@ -1,0 +1,19 @@
+
+body{margin:0;background:#f4f8f7;font:16px/1.5 Inter,system-ui;color:#17332f}
+.dh{background:white;border-bottom:1px solid #dbe6e3}
+.dh > div,.dc{max-width:960px;margin:auto;padding:16px 22px}
+.dh > div,.dlink{display:flex;align-items:center;gap:14px}
+.dh img{width:40px}.dh a{margin-left:auto;color:#075f55}
+.dc h1{letter-spacing:-.035em;font-size:clamp(28px,4vw,36px);margin:32px 0 4px}
+.dc p{margin:0 0 20px;color:#526964}
+.dbox,.dlink{background:white;padding:22px;border-radius:16px;border:1px solid #dbe6e3;margin:14px 0}
+.dlink{color:#075f55;text-decoration:none;justify-content:space-between}.dlink:hover{border-color:#075f55}
+.dcta{display:inline-block;background:#075f55;color:white;padding:11px 18px;border-radius:9px;text-decoration:none;font-weight:600}
+.selector-domicilios{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px}
+.selector-domicilios .dlink{margin:0;padding:14px 16px;overflow-wrap:anywhere;min-width:0}
+.selector-domicilios .dlink::after{content:'→'}
+.selector-domicilios .dlink small{color:#526964;display:block}
+.selector-domicilios [hidden]{display:none}
+.busca-vivienda{width:100%;margin-bottom:16px;border:1px solid #b9cfc9;border-radius:10px;padding:12px 14px;font:inherit}
+.dc:has(#domicilio-form){max-width:1160px;padding:0}
+#solicitud-publica:not([hidden]){display:grid;gap:12px}#solicitud-publica input,#solicitud-publica select{display:block;box-sizing:border-box;width:100%;font:inherit;padding:9px;border-radius:8px;border:1px solid #b7c9c6}

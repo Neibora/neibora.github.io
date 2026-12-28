@@ -1,3 +1,5 @@
+.account-selector .manage-home {color:#fff;background:#005a4f;border-radius:8px;padding:8px 12px;text-decoration:none;font-size:14px;font-weight:600}
+@media(max-width:600px){.account-selector:has(.manage-home:not([hidden])) select{max-width:100%;flex-basis:130px}}
 .account-directory {width:min(1120px,94vw);align-self:start;text-align:left;padding:28px 8px;color:inherit}
 .account-directory h2,.payment-receipt h2 {font-size:1.45rem;font-weight:700;margin-bottom:12px}
 .account-directory input {display:block;border:1px solid #b3c9c6;border-radius:8px;margin:16px 0 6px;width:min(100%,400px);padding:10px;background:transparent}

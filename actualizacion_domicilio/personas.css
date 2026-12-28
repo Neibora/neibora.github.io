@@ -1,0 +1,43 @@
+.home-panel button {border-radius:9px;border:1px solid #b7cec9;padding:9px 14px;font:600 14px/1.4 system-ui;color:#07594f;background:white;cursor:pointer}
+.home-panel .primary {background:#005a4f;color:#fff;border-color:#005a4f}
+.home-panel {box-sizing:border-box;color:#192e37;background:#fff;font:15px/1.5 system-ui}
+dialog.home-panel {margin:auto;padding:0;width:min(560px,94vw);max-height:90dvh;overflow:auto;border:0;border-radius:18px;box-shadow:0 24px 90px #001c2c42}
+.home-panel .notice:empty {display:none}
+html:is([data-domicilio-tab=residentes],[data-domicilio-tab=contactos],[data-domicilio-tab=vehiculos]) .detalle-domicilio:has(.home-inline) .actions {display:none}
+.home-panel::backdrop {background:#09293391}
+.home-panel header,.home-panel footer,.home-panel article,.home-panel .tools {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.home-panel header {border-bottom:1px solid #e1eae8;padding:18px 22px;background:#f4f9f8}
+.home-panel header div,.home-panel article div {flex:1;min-width:140px;overflow-wrap:anywhere}
+.home-panel h2,.home-panel h3,.home-panel p {margin:0}
+.home-panel h2 {font-size:20px;color:#005a4f;font-weight:700}
+.home-panel h3 {font-size:17px;font-weight:650}
+.home-panel small {display:block;color:#516670;font-size:14px}
+.home-panel section {padding:20px 22px}
+.home-panel article {padding:15px 0;border-bottom:1px solid #e1eae8}
+.home-panel .tools {margin:0 0 12px}
+.home-panel .tools:not(:first-child) {margin-top:24px}
+.home-panel footer {justify-content:flex-end;margin-top:18px}
+.home-panel button:disabled {cursor:wait;opacity:.55}
+.home-panel .danger {color:#9c2b24;border-color:#e4b2ac}
+.home-panel label {display:block;font-weight:600;margin:12px 0}
+.home-panel :is(input:not([type=checkbox]),select) {box-sizing:border-box;display:block;font:400 16px system-ui;padding:10px;margin-top:4px;width:100%;border:1px solid #a5bab7;border-radius:8px;color:inherit;background:white}
+.home-panel .notice:not(:empty) {padding:12px;background:#e4f6ef;border-radius:8px;margin-bottom:12px}
+.home-panel .notice.error {background:#fff0ec;color:#8f251a}
+.home-panel img {max-width:100%;max-height:230px;margin:12px auto;border-radius:10px}
+.home-panel :focus-visible {outline:3px solid #168878;outline-offset:2px}
+@media(max-width:600px){.home-panel article div{flex-basis:100%}}
+@media print {.home-panel{display:none!important}}
+.detalle-domicilio .hero>div {width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.detalle-domicilio .hero .unit {order:-1;margin-right:auto}
+.detalle-domicilio .hero .dlink {margin:0;padding:5px 0;color:#075f55;font-size:14px;border:0;text-decoration:underline}
+.detalle-domicilio .hero .d-flex {display:flex;gap:12px;flex-wrap:wrap}
+.detalle-domicilio .container .notice:not(.error) {background:#edf6f3;color:#24564d;border:0}
+.detalle-domicilio .tab .material-icons {display:none}
+@media(max-width:800px) {
+ .detalle-domicilio .workspace .tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px}
+ .detalle-domicilio .tabs .tab {padding:10px 2px;min-width:0;justify-content:center;font-size:clamp(11px,3.25vw,14px)}
+ .detalle-domicilio .tabs .tab span:last-child {display:block}
+ .detalle-domicilio .container .hero {margin-bottom:12px}
+ .detalle-domicilio .container .card {padding:15px}
+ .detalle-domicilio .container .notice {font-size:13px;padding:10px}
+}
