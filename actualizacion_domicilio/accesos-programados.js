@@ -1,5 +1,5 @@
 // Estas reglas no son órdenes de apertura ni credenciales operativas.
-window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed}){
+window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed,canPhoto,openPhoto}){
  const target=root.querySelector('[data-grupo="accesos"]')
  if(!target)return
  const methods=()=>Array.isArray(current?.metodos)?current.metodos.filter(m=>
@@ -73,7 +73,55 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   return record?.registrada===true?'Registrada':record?.registrada===false?'Sin registro':'Sin datos'
  }
  let selectedDevice
+ function addDevice(tools,method){
+  if(!tools||fingerprint(method))return
+  const photo=method.campos.includes('foto')
+  const guest=!photo&&current.puedeGuardar===true&&options(null).includes(method)
+  const people=home().personas.filter(p=>{
+   if(photo)return canPhoto(p)&&!p.tieneFoto
+   const rule=personHours(p)
+   return current.puedeGuardar===true&&rule&&!rule.conflicto&&options(p).includes(method)
+  })
+  const create=photo&&canPhoto(null)
+  if(!people.length&&!guest&&!create)return
+  const title=photo?'Agregar rostro':method.clave==='llavero'?'Agregar llavero':'Agregar '+method.etiqueta
+  const snapshot=current
+  tools.append(button(title,e=>{
+   e.stopPropagation()
+   if(!active()||current!==snapshot)return
+   if(!people.length&&guest)return edit(null,null,method)
+   if(!people.length&&create)return openPhoto(null)
+   const dialog=modal=element('dialog','','home-panel schedule-editor device-picker')
+   dialog.setAttribute('aria-label',title)
+   const header=element('header'),content=element('section'),footer=element('footer')
+   header.append(element('h2',title),button('Cerrar',()=>dialog.close()))
+   const who=field(content,'Asignar a','destino','select')
+   who.add(new Option('Selecciona una opción',''))
+   if(guest)who.add(new Option('Sin persona · Horario propio','guest'))
+   people.forEach((p,i)=>who.add(new Option(p.nombre,String(i))))
+   if(create)who.add(new Option('Agregar persona','new'))
+   const next=button('Continuar',event=>{
+    event.stopPropagation()
+    if(!active()||snapshot!==current||!who.value)return
+    const person=people[Number(who.value)]
+    dialog.close()
+    if(photo)openPhoto(person||null)
+    else if(person)credentialEditor(person,null,false,method)
+    else if(guest)edit(null,null,method)
+   },'primary')
+   next.disabled=true
+   who.onchange=()=>{next.disabled=!who.value}
+   footer.append(next)
+   content.append(footer)
+   dialog.append(header,content)
+   dialog.onclose=()=>{dialog.remove();if(modal===dialog)modal=null}
+   document.body.append(dialog)
+   dialog.showModal()
+  },'primary add-device'))
+ }
  function devices(host){
+  const tools=host.previousElementSibling
+  tools?.querySelector('.add-device')?.remove()
   host.replaceChildren()
   const available=methods().filter(m=>fingerprint(m)||m.clave==='tag'&&m.campos.includes('tagId')||supported(m))
   if(!available.length){
@@ -97,6 +145,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    tabs.append(tab)
   }
   if(selected.clave==='tag')return true
+  addDevice(tools,selected)
   const entries=[]
   if(fingerprint(selected)){
    for(const p of home().personas)entries.push([p.nombre,printState(p)])
@@ -269,10 +318,10 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(active())await load('No se confirmó el cambio. Verifica el estado de la credencial.')
   }
  }
- function credentialEditor(person,item,replace=false){
+ function credentialEditor(person,item,replace=false,fixed){
   const rule=personHours(person)
   if(!active()||!current?.puedeGuardar||!rule||rule.conflicto)return
-  const choices=options(person,item).filter(m=>!m.campos.includes('foto')&&(!replace||m.operaciones.includes('reemplazar')))
+  const choices=options(person,item).filter(m=>(!fixed||fixed===m)&&!m.campos.includes('foto')&&(!replace||m.operaciones.includes('reemplazar')))
   if(!choices.length)return
   const dialog=modal=element('dialog','','home-panel schedule-editor credential-editor')
   const header=element('header'),content=element('section'),form=element('form'),preview=element('div')
@@ -287,7 +336,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   form.append(grid)
   const type=field(grid,'Credencial','tipo','select')
   choices.forEach(m=>type.add(new Option(m.etiqueta,m.clave)))
-  type.disabled=!!item
+  type.disabled=!!item||!!fixed
   const name=field(grid,'Nombre del acceso','nombre','text',item?.nombre||'')
   name.required=true
   const tag=field(grid,'Tag del domicilio','tagId','select')
@@ -374,12 +423,12 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   document.body.append(dialog)
   dialog.showModal()
  }
- function edit(person,item){
+ function edit(person,item,fixed){
   const personal=!!person
   if(!active()||!home()||!current)return
   if(personal&&(!current.puedeGuardarHorario||item!==personHours(person)||item.conflicto||!scheduleRules()))return
   if(!personal&&(!current.puedeGuardar||item?.personaId||item?.independiente))return
-  const choices=personal?[]:options(null,item)
+  const choices=personal?[]:options(null,item).filter(m=>!fixed||fixed===m)
   if(!personal&&!choices.length)return
   let method,rules
   const dialog=modal=element('dialog','','home-panel schedule-editor')
@@ -395,7 +444,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   form.append(top)
   const credential=field(top,'Credencial','tipo','select')
   for(const config of choices)credential.add(new Option(config.etiqueta,config.clave))
-  credential.disabled=!!item
+  credential.disabled=!!item||!!fixed
   credential.parentElement.hidden=personal
   const assignee=field(top,'Asignar a','personaId','select')
   assignee.disabled=true
