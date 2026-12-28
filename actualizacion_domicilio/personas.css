@@ -86,3 +86,7 @@ px-loader.home-loading:focus-visible {outline:3px solid white;outline-offset:-6p
 .home-panel .tag-channels li {font:600 13px/1.5 system-ui;padding:4px 9px;border-radius:7px;color:#495e69;background:#eef2f4}
 .home-panel .tag-channels .allowed {background:#def3ec;color:#07594f}
 .home-panel .tag-channels .denied {background:#fff0ec;color:#8d3324}
+
+.home-panel .saved-permissions {margin-top:9px;padding:9px 12px;background:#f6f7f8;border-left:3px solid #a9bcb7;border-radius:5px}
+.home-panel .saved-permissions summary {cursor:pointer;color:#354f53;font-size:14px;font-weight:600}
+.home-panel .saved-permissions small:last-child {margin-top:5px;font-style:italic}
