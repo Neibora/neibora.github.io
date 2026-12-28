@@ -289,3 +289,14 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .device-record>div{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
 .device-record>div small{display:block;margin-top:4px}
 .method-feedback:empty,.device-list:empty{display:none}
+
+.home-panel .collection-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#eef6f5;border-radius:12px;padding:12px 14px;margin:0 0 14px}
+.collection-summary>div{flex:1 1 240px;overflow-wrap:anywhere}
+.collection-summary small,.home-panel .collection-result{display:block;font-size:13px;line-height:1.4;margin-top:4px;color:#395c59}
+.collection-badge{display:inline-block;margin-left:8px;border-radius:12px;padding:2px 8px;background:#fff;color:#075950;font-size:12px;font-weight:600}
+.home-panel .collection-result[data-restricted=true]{color:#894600;font-weight:600}
+.collection-points summary{font-size:13px;cursor:pointer;color:#00594e}
+.home-panel .collection-codes{flex:1 0 100%;min-width:0;border-top:1px solid #caddd9;padding-top:8px}
+.collection-codes summary{cursor:pointer;font-weight:600;color:#00594e}
+.collection-codes button{margin-top:8px}
+.collection-code{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;font-size:14px}

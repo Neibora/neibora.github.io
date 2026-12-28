@@ -76,11 +76,11 @@
 		title.append(element('h2','Personas y accesos'),element('small',trigger.dataset.direccion));
 		header.append(title,button('Cerrar',()=>dialog.close()));
 		dialog.append(header,panel);
-		let data, busy = false;
+		let data, busy = false, loadingHome=false;
 		const controller = new AbortController();
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
-		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,refreshWarnings,locked,canPhoto,
+		const context={projection,root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,changed:updateAccessActions,refreshWarnings,locked,canPhoto,
 			openMethods:person=>edit(person.tipo,person,data.permisos.editar!==true||person.puedeEditar===false,false,2),
 			canOpenFiscal:id=>!!fiscalPerson(id),
 			openFiscal:id=>{
@@ -217,6 +217,7 @@
 				}
 		}
 		async function load(info='',keep=false,checkResult=null,initial=false) {
+			loadingHome=true;
 			if (dialog.open) dialog.close();
 			if(!keep)for (const group of groups) group.replaceChildren(element('p','Consultando la vivienda…'));
 			const read=new AbortController();
@@ -239,7 +240,7 @@
 			} catch (error) {
 				if (!active()) return;
 				if(keep && data && !error.message.startsWith('Tu cuenta')){
-					data.tags=data.tags.map(t=>({...t,habilitado:null,estadoBD:null,permisosCanal:[],puedeCambiar:false,mensaje:''}));
+					data.cobranza=null;data.tags=data.tags.map(t=>({...t,habilitado:null,estadoBD:null,permisosCanal:[],puedeCambiar:false,mensaje:''}));
 					list(read.signal.aborted?'Consulta cancelada.':'No se pudo actualizar. Los estados de acceso quedaron sin confirmar.');
 					return;
 				}
@@ -247,7 +248,7 @@
 				fiscal?.reset();
 				schedules?.reset();
 				for(const group of groups) group.replaceChildren(element('p',[info,read.signal.aborted?'Consulta cancelada.':error.message.startsWith('Tu cuenta')?error.message:'No fue posible consultar la vivienda.'].filter(Boolean).join(' '),'notice error'),button('Volver a consultar',()=>load()));
-			} finally { loader.remove(); }
+			} finally { loadingHome=false; loader.remove(); }
 		}
 		async function submit(payload,success) {
 			if (busy || !active()) return;
@@ -257,6 +258,7 @@
 			message('Esperando confirmación…');
 			try {
 				const result=await request({...payload,solicitudId:crypto.randomUUID()});
+				if(['guardarGraciaSimulacion','generarCodigoSimulacion','revocarCodigoSimulacion'].includes(payload.accion)&&(result.simulacion!==true||neiboraUid(result)!==uuid||result.cobranza?.simulacion!==true||payload.accion==='guardarGraciaSimulacion'&&result.cobranza.graciaHasta!==payload.graciaHasta))throw Error();
 				const pending=result.pendiente===true||['pendiente_envio','pendiente_vinculo'].includes(result.estadoFoto);
 				const enrollment=payload.enviarAlLector||payload.accion==='reanudarAltaFacial';
 				await load(result.guardado===false||enrollment&&result.guardado!==true?'No se confirmó el guardado.':pending||enrollment&&result.verificado!==true?'Solicitud recibida.':success);
@@ -1061,7 +1063,121 @@
 		}
 		let expiryTimer;
 		controller.signal.addEventListener('abort',()=>clearTimeout(expiryTimer),{once:true});
+		// La proyección de cobranza nunca es la confirmación de una puerta.
+		function collection(){
+			const c=data?.cobranza;
+			return data?.permisos.administrador===true && c?.simulacion===true ? c : null;
+		}
+		function projection(record,host,details){
+			const c=collection(),impact=record?.cobranza;
+			if(!c||!impact)return;
+			const states=new Map([['pendiente_alternativa','Pendiente de acceso alternativo'],['deshabilitado','Deshabilitado'],['parcial','Parcial'],['sin_cambio','Sin cambios'],['sin_confirmar','Sin confirmar']]);
+			const state=states.get(impact.estado)||'Sin confirmar';
+			const label=element('small','Simulación · '+state,'collection-result');
+			label.dataset.restricted=String(['deshabilitado','parcial'].includes(impact.estado));
+			host.append(label);
+			const points=Array.isArray(impact.puntos)?impact.puntos.filter(p=>typeof p?.nombre==='string'&&p.nombre.trim()):[];
+			if(!points.length){
+				if(details&&state==='Sin confirmar')details.append(element('small','Simulación pendiente de verificar los puntos de acceso.'));
+				return;
+			}
+			const list=element('ul','','tag-doors');
+			for(const point of points){
+				const item=element('li'),value=point.habilitado;
+				if(point.estado==='pendiente_alternativa'||point.pendienteAlternativa===true){
+					item.append(element('strong',point.nombre),element('span','Pendiente de acceso alternativo'));
+					list.append(item);
+					continue;
+				}
+				item.append(element('strong',point.nombre),element('span',value===true?'Habilitado':value===false?'Deshabilitado':'Sin confirmar'));
+				list.append(item);
+			}
+			if(details)details.append(element('strong','Simulación por punto'),list);
+			else {
+				const more=element('details','','collection-points');
+				more.append(element('summary','Ver simulación por punto'),list);
+				host.append(more);
+			}
+		}
+		function showCollection(){
+			const c=collection();
+			if(!c)return;
+			const states=new Map([['al_corriente','Al corriente'],['morosidad','Morosidad'],['gracia','En gracia'],['sin_regla','Sin regla configurada']]);
+			const box=element('section','','collection-summary'),text=element('div');
+			box.setAttribute('aria-label','Cobranza');
+			text.append(element('strong','Cobranza · '+(states.get(c.estado)||'Sin confirmar')),element('span','Simulación','collection-badge'));
+			if(typeof c.graciaHasta==='string'&&c.graciaHasta)text.append(element('small','Gracia hasta el '+c.graciaHasta.split('-').reverse().join('/')+' inclusive'));
+			if(typeof c.regla==='string'&&c.regla)text.append(element('small',c.regla));
+			text.append(element('small','Entradas vehiculares, peatonales y amenidades. Sin cambios en los equipos.'));
+			box.append(text);
+			if(c.puedeGestionarGracia===true&&c.version!=null){
+				box.append(button(c.graciaHasta?'Editar gracia':'Definir gracia',()=>editGrace(c)));
+			}
+			if(c.puedeGestionarCodigos===true&&Array.isArray(c.codigosSeguridad)&&c.version!=null&&(c.puedeGenerarCodigo===true||c.codigosSeguridad.length))securityCodes(c,box);
+			tags.querySelector('.tools')?.before(box);
+		}
+		function editGrace(c){
+			if(!active()||busy||loadingHome||collection()!==c)return;
+			const {form,footer,save}=editor('Gracia de cobranza · Simulación','Guardar simulación');
+			title.firstElementChild.textContent='Cobranza';
+			form.prepend(element('p','La gracia aplica hasta el final del día elegido, en la hora local del coto. Solo afecta la simulación.'));
+			const date=field(form,'Fecha de gracia','graciaHasta','date',c.graciaHasta||'');
+			date.required=true;
+			date.min=c.hoy||new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date());
+			date.max='9999-12-31';
+			if(c.graciaHasta) {
+				const remove=field(form,'Retirar la gracia','retirar','checkbox');
+				remove.onchange=()=>{date.disabled=remove.checked;update();};
+			}
+			form.append(footer);
+			function update(){save.disabled=!date.disabled&&(!date.value||date.value===c.graciaHasta||!date.validity.valid);}
+			date.oninput=update;
+			update();
+			form.onsubmit=e=>{
+				e.preventDefault();
+				update();
+				if(save.disabled||busy||loadingHome||!active()||collection()!==c)return;
+				submit({accion:'guardarGraciaSimulacion',graciaHasta:date.disabled?null:date.value,version:c.version,confirmar:true},'Simulación actualizada.');
+			};
+		}
+		function securityCodes(c,box){
+			const section=element('details','','collection-codes');
+			section.append(element('summary','Códigos de seguridad'),element('small','Simulación de ingreso peatonal. No se envían códigos ni se habilita el paso.'));
+			const status=new Map([['simulado','Simulado'],['revocado','Revocado'],['vencido','Vencido'],['pendiente','Pendiente']]);
+			for(const code of c.codigosSeguridad){
+				const row=element('div','','collection-code');
+				const date=typeof code.vigenteHasta==='string'?code.vigenteHasta.slice(0,10).split('-').reverse().join('/'):'';
+				row.append(element('span','Registro '+String(code.id).slice(-8)+' · '+(status.get(code.estado)||'Sin confirmar')+(date?' · Hasta '+date:'')));
+				if(code.id!=null&&code.estado==='simulado')row.append(button('Revocar',()=>codeEditor(c,code),'danger'));
+				section.append(row);
+			}
+			if(!c.codigosSeguridad.length)section.append(element('small','Sin códigos registrados.'));
+			if(c.puedeGenerarCodigo===true)section.append(button('Simular código',()=>codeEditor(c)));
+			box.append(section);
+		}
+		function codeEditor(c,code){
+			const permitted=()=>active()&&!busy&&!loadingHome&&collection()===c&&c.puedeGestionarCodigos===true&&(code?c.codigosSeguridad.includes(code)&&code.estado==='simulado':c.puedeGenerarCodigo===true);
+			if(!permitted())return;
+			const {form,footer}=editor(code?'Revocar registro '+String(code.id).slice(-8):'Código peatonal de prueba',code?'Confirmar revocación':'Crear en simulación');
+			title.firstElementChild.textContent='Códigos de seguridad';
+			form.prepend(element('p',code?'Se retirará únicamente el código de la simulación.':'Se reservará un código aleatorio de prueba. No abre la puerta ni se envía al residente.'));
+			let date;
+			if(!code){
+				date=field(form,'Válido hasta','fechaHasta','date');
+				date.required=true;
+				date.min=c.hoy||new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date());
+				date.max='9999-12-31';
+			}
+			form.append(footer);
+			form.onsubmit=e=>{
+				e.preventDefault();
+				if(!permitted()||!form.reportValidity())return;
+				const action=code?{accion:'revocarCodigoSimulacion',id:code.id}:{accion:'generarCodigoSimulacion',fechaHasta:date.value};
+				submit({...action,version:c.version,confirmar:true},'Simulación actualizada.');
+			};
+		}
 		function renderTags(){
+			showCollection();
 			clearTimeout(expiryTimer);
 			updateAccessActions();
 			const snapshot=data;
@@ -1136,6 +1252,7 @@
 					status.append(control,element('small',state?'Habilitada':'Deshabilitada'));
 				}else status.append(element('small','Sin confirmar'));
 				if(pending&&!waiting)status.append(element('small','Pendiente','pending'));
+				projection(tag,status,details);
 				row.append(first,lastAccess,status);
 				body.append(row,more);
 			}

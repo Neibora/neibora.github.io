@@ -1,5 +1,5 @@
 // Estas reglas no son órdenes de apertura ni credenciales operativas.
-window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,button,field,home,changed,refreshWarnings,locked,canPhoto,openPhoto,openMethods}){
+window.homeSchedules = function({projection,root,uuid,active,signal,fetchHome,element,button,field,home,changed,refreshWarnings,locked,canPhoto,openPhoto,openMethods}){
  const target=element('div','','method-feedback')
  const methods=()=>Array.isArray(current?.metodos)?current.metodos.filter(m=>
   m?.clave&&m.etiqueta&&Array.isArray(m.campos)&&Array.isArray(m.destinos)&&Array.isArray(m.operaciones)&&Array.isArray(m.puntos)):[]
@@ -195,11 +195,12 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   }
   const isTag=selected.clave==='tag'
   if(!isTag||home().tags.length)addDevice(tools,selected)
-  const record=(title,state,extra,action)=>{
+  const record=(title,state,extra,action,item)=>{
    const row=element('article','','device-record'),info=element('div')
    info.append(element('strong',title))
    if(extra)info.append(element('small',extra))
    row.append(info,element('small',state,'credential-state'))
+   projection?.(item,info)
    if(action)row.append(action)
    list.append(row)
   }
@@ -221,7 +222,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     if(own&&current.puedeGuardar&&item.puedeEditar!==false&&options(null,item).includes(selected))
      action=button('Editar regla',e=>{e.stopPropagation();edit(null,item,selected)})
     else if(person)action=button('Ver ficha',()=>openMethods(person))
-    record(label,state,info,action)
+    record(label,state,info,action,item)
    }
    for(const p of photos)record(p.nombre,'Foto guardada · Sin credencial personal','',button('Ver ficha',()=>openMethods(p)))
   }
@@ -313,6 +314,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(validity(item))info.append(element('small',validity(item)))
    info.append(element('small',item.heredaHorario?'Horario de la persona':summary(item)))
    const state=element('small',status(item,method),'credential-state')
+   projection?.(item,info)
    row.append(info,state)
    const actions=element('span','','credential-actions')
    if(rule&&!locked(person,'credenciales')&&!locked(item,'credenciales')&&current.puedeGuardar===true&&item.puedeEditar!==false&&method.operaciones.includes('editar')){
