@@ -218,11 +218,15 @@
     }
    }
    try{
-    const ack=await send(serialize(uuid,pending))
-    if(!ack||ack.ok!==true||ack.verificado!==true||neiboraUid(ack)!==uuid||!ack.domicilio?.version)throw Error()
+    // Tras recibir el acuse, un reintento del mismo borrador solo repite la lectura.
+    if(!pending.confirmedVersion){
+     const ack=await send(serialize(uuid,pending))
+     if(!ack||ack.ok!==true||ack.verificado!==true||neiboraUid(ack)!==uuid||!ack.domicilio?.version)throw Error()
+     pending.confirmedVersion=ack.domicilio.version
+    }
     const fresh=await send()
     const saved=address(fresh)
-    if(!saved||ack.domicilio.version!==saved.version||fresh.ok!==true||neiboraUid(fresh)!==uuid||!same(saved,draft))throw Error()
+    if(!saved||pending.confirmedVersion!==saved.version||fresh.ok!==true||neiboraUid(fresh)!==uuid||!same(saved,draft))throw Error()
     apply(saved)
     pending=null
     note.textContent='Cambios guardados.'
@@ -238,6 +242,9 @@
      status===409?'La versión cambió. Actualiza el domicilio antes de guardar.':
      status===403?'No tienes permiso para guardar este domicilio.':
      status===400||status===422?'Revisa los datos del domicilio.':
+     status>=500?(pending.confirmedVersion?
+      'Falló la consulta de confirmación (HTTP '+status+'). Pulsa Guardar para volver a consultar sin reenviar los cambios.':
+      'No se pudo confirmar el envío (HTTP '+status+'). Se conservaron tus cambios.'):
      status?'El servidor rechazó el guardado (HTTP '+status+').':
      error?.name==='NetworkError'?'No se pudo conectar con el servidor.':
      'No se pudo confirmar el guardado. Comprueba los datos antes de reintentar.'
