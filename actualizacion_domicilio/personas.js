@@ -207,13 +207,18 @@
 					if (rows.some(row=>!row.id) || new Set(rows.map(row=>String(row.id))).size!==rows.length) throw Error();
 				}
 		}
-		async function load(info='',keep=false,checkResult=null) {
+		async function load(info='',keep=false,checkResult=null,initial=false) {
 			if (dialog.open) dialog.close();
 			if(!keep)for (const group of groups) group.replaceChildren(element('p','Consultando la vivienda…'));
 			const read=new AbortController();
 			const loader=homeSpinner('Consultando la vivienda…',()=>read.abort(),root);
 			try {
-				const [result] = await Promise.all([request(null,read.signal),addressEditor?.load(read.signal,loader)]);
+				const address=addressEditor?.load(read.signal,loader);
+				// La ficha inicial queda disponible aunque el inventario siga en curso.
+				if(initial && address && (document.documentElement.dataset.domicilioTab||'domicilio')==='domicilio'){
+					address.then(()=>loader.remove(),()=>loader.remove());
+				}
+				const [result] = await Promise.all([request(null,read.signal),address]);
 				read.signal.throwIfAborted();
 				validate(result);
 				const refreshFiscal=!data || JSON.stringify(result.permisos)!==JSON.stringify(data.permisos);
@@ -1108,7 +1113,7 @@
 				if(tag.mensaje && !expired(tag) && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
 			}
 		}
-		load().then(()=>{
+		load('',false,null,true).then(()=>{
 			if(events && data && document.documentElement.dataset.domicilioTab==='eventos')readEvents();
 		});
 		return clear;

@@ -111,7 +111,7 @@
   e.preventDefault()
   current?.save()
  })
- window.homeAddress=({root,uuid,active,signal,element})=>{
+ window.homeAddress=({root,uuid,active,signal,element,button})=>{
   const group=root.querySelector('.address-fields')
   if(!group)return
   const fields=Object.fromEntries(keys.map(k=>[k,group.querySelector('[xo-slot="'+k+'"]')]))
@@ -127,14 +127,14 @@
   for(const [key,max] of Object.entries({calle:255,numero:20,interior:20,codigoPostal:5}))fields[key].maxLength=max
   fields.codigoPostal.pattern='[0-9]{5}'
   fields.codigoPostal.inputMode='numeric'
-  let baseline=changes.baseline,granted=false,busy=false,pending
+  let baseline=changes.baseline,granted=false,readOnly=false,busy=false,pending
   const live=()=>active()&&group.isConnected&&current===editor
   const values=()=>Object.fromEntries(keys.map(k=>[k,(row.getAttribute(k)??'').trim()]))
   const changed=()=>baseline&&row.hasAttributeNS(ns.state,'dirty')
   const state=()=>!live()||!granted||row.parentNode!==model?'hidden':busy?'saving':changed()?'dirty':'clean'
   function sync(){
    group.disabled=!granted||busy
-   if(hint)hint.style.display=granted?'none':''
+   if(hint)hint.style.display=readOnly?'':'none'
    paint()
   }
   function address(data){
@@ -163,6 +163,7 @@
   function receive(data){
    if(!live())return
    const row=address(data)
+   readOnly=!!data?.permisos&&!row
    granted=!!row
    if(row&&!busy){
     if(!changed())apply(row)
@@ -191,6 +192,7 @@
   async function load(readSignal,loader){
    if(!live()||busy)return
    const id=++sequence
+   note.replaceChildren()
    receive(null)
    const stop=AbortSignal.any([signal,readSignal,AbortSignal.timeout(30000)])
    const request=createRequest()
@@ -199,14 +201,22 @@
    request.trackers.add(loader)
    try{
     const result=await request.fetch()
-    if(!live()||id!==sequence||stop.aborted)return
+    if(!live()||id!==sequence)return
+    stop.throwIfAborted()
     if(result?.ok!==true||neiboraUid(result)!==uuid)throw Error()
     if(!changed())note.textContent=''
     receive(result)
    }catch(error){
     if(!live()||id!==sequence||readSignal.aborted)return
-    if(error?.status===401)window.portalUidLogin?.expired()
-    else if(!error?.json?.message&&error?.status!==403)note.textContent='No se pudo consultar el domicilio.'
+    if(error?.status===401)return window.portalUidLogin?.expired()
+    if(error?.status===403){note.textContent='No tienes permiso para consultar este domicilio.';return}
+    const retry=button('Reintentar consulta',async()=>{
+     if(!live()||busy||!retry.isConnected)return
+     const read=new AbortController()
+     const spinner=homeSpinner('Consultando domicilio…',()=>read.abort(),root)
+     try{await load(read.signal,spinner)}finally{spinner.remove()}
+    })
+    note.replaceChildren(error?.status===503||stop.aborted?'El servidor tardó en responder. ':'No se pudo consultar el domicilio. ',retry)
    }finally{
     request.trackers.delete(loader)
     stop.removeEventListener('abort',abort)
