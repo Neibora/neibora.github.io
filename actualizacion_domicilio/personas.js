@@ -368,7 +368,7 @@
 		}
 		function eligibleForDeparture(person){
 			// La edición del padrón y la baja del vínculo tienen autorizaciones independientes.
-			return person&&data?.permisos.administrador===true&&!person.esPropietario&&
+			return person&&data?.permisos.administrador===true&&data.permisos.bajaRelacion===true&&!person.esPropietario&&
 				Array.isArray(person.roles)&&person.roles.length===1&&person.roles[0]==='inquilino';
 		}
 		function previewDeparture(person) {
