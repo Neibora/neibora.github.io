@@ -26,12 +26,48 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
  const today=timeZone=>new Intl.DateTimeFormat('sv-SE',{timeZone}).format(new Date())
  let viewer,current,read,modal
  const ownerOf=rule=>rule.personaId==null?'Sin persona · Domicilio':home()?.personas.find(p=>p.id===rule.personaId)?.nombre||'Persona vinculada'
- const describe=hours=>groupHours(hours).map(h=>h.dias.map(d=>days[d-1]).join(', ')+' · '+h.inicio+'–'+h.fin).join(' / ')
+ // XOver personaliza toISOString con la hora local. Las fechas del formulario son días de calendario.
+ const calendarDate=d=>[String(d.getUTCFullYear()).padStart(4,'0'),String(d.getUTCMonth()+1).padStart(2,'0'),String(d.getUTCDate()).padStart(2,'0')].join('-')
+ function weekdays(first,last){
+  const result=new Set()
+  if(!first||!last||first>last)return result
+  const date=new Date(first+'T00:00:00Z')
+  const end=Date.parse(last+'T00:00:00Z')
+  for(let i=0;i<7&&date.getTime()<=end;i++){
+   result.add(date.getUTCDay()||7)
+   date.setUTCDate(date.getUTCDate()+1)
+  }
+  return result
+ }
+ function bindDates(start,end,rules,refresh){
+  start.required=end.required=true
+  const update=()=>{
+   end.min=start.value
+   end.removeAttribute('max')
+   if(start.value&&rules.maxDias){
+    const last=new Date(start.value+'T00:00:00Z')
+    last.setUTCDate(last.getUTCDate()+rules.maxDias-1)
+    if(Number.isFinite(last.getTime())&&last.getUTCFullYear()<=9999)end.max=calendarDate(last)
+   }
+   refresh()
+  }
+  start.oninput=()=>{
+   if(start.value&&end.value<start.value)end.value=start.value
+   update()
+  }
+  end.oninput=update
+  update()
+ }
+
+ const period=(from,to)=>from===to?date(from):date(from)+' – '+date(to)
+ const describe=hours=>groupHours(hours).map(h=>
+  (h.desde&&h.hasta?period(h.desde,h.hasta)+' · ':'')+h.dias.map(d=>days[d-1]).join(', ')+' · '+h.inicio+'–'+h.fin
+ ).join(' / ')
  function groupHours(hours){
   const groups=new Map()
   for(const h of hours){
-   const key=h.inicio+'-'+h.fin
-   if(!groups.has(key))groups.set(key,{inicio:h.inicio,fin:h.fin,dias:[]})
+   const key=[h.desde,h.hasta,h.inicio,h.fin].join('|')
+   if(!groups.has(key))groups.set(key,{desde:h.desde,hasta:h.hasta,inicio:h.inicio,fin:h.fin,dias:[]})
    groups.get(key).dias.push(h.dia)
   }
   return [...groups.values()]
@@ -56,7 +92,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   if(rule?.conflicto)return 'Los horarios anteriores difieren. Se conservan hasta que administración resuelva el conflicto.'
   if(rule?.sinRestriccion===true)return 'Sin restricción horaria'
   if(!rule?.desde||!rule?.hasta||!rule.horarios?.length)return 'Horario no disponible'
-  return date(rule.desde)+' – '+date(rule.hasta)+' · '+describe(rule.horarios)
+  return (rule.horarios.every(h=>h.desde&&h.hasta)?'':period(rule.desde,rule.hasta)+' · ')+describe(rule.horarios)
  }
  function validity(item){
   if(!item.vigenciaDesde&&!item.vigenciaHasta)return ''
@@ -558,15 +594,23 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   tag.value=item?.tagId||''
   const number=field(top,'Número de credencial','numero','text',item?.numero||item?.etiqueta||'')
   number.inputMode='numeric'
-  const start=field(top,'Válido desde','desde','date',item?.desde||'')
-  const end=field(top,'Válido hasta','hasta','date',item?.hasta||'')
-  start.required=end.required=true
+  const common=element('div','','schedule-grid')
+  const start=field(common,'Válido desde','desde','date',item?.desde||'')
+  const end=field(common,'Válido hasta','hasta','date',item?.hasta||'')
   const schedules=element('div','','schedule-hours')
   function interval(h){
    if(schedules.childElementCount>=rules.maxFranjas)return fail('Se alcanzó el máximo de franjas.')
    const box=element('fieldset')
    const line=element('div','','schedule-days')
-   box.append(element('legend','Días y horario'),line)
+   box.append(element('legend','Días y horario'))
+   let begin=start,finish=end
+   if(rules.fechasPorFranja===true){
+    const dates=element('div','','schedule-grid schedule-dates')
+    begin=field(dates,'Válido desde','desde','date',h.desde||start.value)
+    finish=field(dates,'Válido hasta','hasta','date',h.hasta||end.value)
+    box.append(dates)
+   }
+   box.append(line)
    const checks=rules.dias.map(d=>{
     const index=d-1,day=days[index]
     const label=element('label')
@@ -578,6 +622,25 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
     line.append(label)
     return input
    })
+   let automatic=null
+   line.onchange=()=>{automatic=null}
+   box.updateDays=()=>{
+    const allowed=weekdays(begin.value,finish.value)
+    if(automatic)automatic.checked=false
+    automatic=null
+    for(const [i,input] of checks.entries()){
+     input.disabled=!allowed.has(rules.dias[i])
+     input.parentElement.title=input.disabled?'Fuera del período':''
+     if(input.disabled)input.checked=false
+     if(!input.disabled&&begin.value===finish.value&&!input.checked){
+      input.checked=true
+      automatic=input
+     }
+    }
+   }
+   if(begin!==start)bindDates(begin,finish,rules,box.updateDays)
+   else box.updateDays()
+
    const times=element('div','','schedule-times')
    const from=field(times,'Desde','inicio','time',h.inicio)
    const until=field(times,'Hasta','fin','time',h.fin==='24:00'?'00:00':h.fin)
@@ -586,7 +649,10 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    from.max=rules.horaMax==='24:00'?'23:59':rules.horaMax
    if(rules.horaMax!=='24:00')until.max=rules.horaMax
    times.append(button('Quitar',()=>{if(schedules.childElementCount>1)box.remove();else fail('Deja al menos un horario.')}))
-   box.read=()=>checks.flatMap((c,i)=>c.checked?[{dia:rules.dias[i],inicio:from.value,fin:until.value==='00:00'?'24:00':until.value}]:[])
+   box.read=()=>checks.flatMap((c,i)=>c.checked&&!c.disabled?[{
+    dia:rules.dias[i],inicio:from.value,fin:until.value==='00:00'?'24:00':until.value,
+    ...(begin===start?{}:{desde:begin.value,hasta:finish.value})
+   }]:[])
    box.append(times)
    schedules.append(box)
   }
@@ -595,7 +661,16 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
   check.type='checkbox'
   check.checked=item?.activo??true
   enabled.append(check,' Regla habilitada')
-  const add=button('Agregar horario',()=>interval(emptyHours()))
+  const add=button('Agregar horario',()=>{
+   const h=emptyHours()
+   const last=schedules.lastElementChild?.querySelector('input[name="hasta"]')?.value
+   if(last&&last<'9999-12-31'){
+    const next=new Date(last+'T00:00:00Z')
+    next.setUTCDate(next.getUTCDate()+1)
+    h.desde=h.hasta=calendarDate(next)
+   }
+   interval(h)
+  })
   const limits=element('small')
   const toggle=element('label','','schedule-active'),restricted=element('input')
   restricted.type='checkbox'
@@ -637,18 +712,12 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    }
    enabled.hidden=!method.campos.includes('activo')||!method.operaciones.includes('desactivar')
    if(first&&(!item||personal&&item.sinRestriccion))start.value=end.value=today(rules.zonaHoraria)
-   start.onchange=()=>{
-    if(end.value<start.value)end.value=start.value
-    end.min=start.value
-    end.removeAttribute('max')
-    if(start.value&&rules.maxDias){
-     const last=new Date(start.value+'T00:00Z')
-     last.setUTCDate(last.getUTCDate()+rules.maxDias-1)
-     end.max=last.toISOString().slice(0,10)
-    }
-   }
-   start.onchange()
    schedules.replaceChildren()
+   if(rules.fechasPorFranja===true)common.remove()
+   else{
+    top.after(common)
+    bindDates(start,end,rules,()=>{for(const box of schedules.children)box.updateDays()})
+   }
    const initial=item&&item.horarios?.length?groupHours(item.horarios):[emptyHours()]
    initial.forEach(interval)
    restricted.onchange()
@@ -672,7 +741,8 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    if(!active()||busy)return
    if(!name.value.trim())return fail('Escribe un nombre para este acceso.')
    if(!personal&&name.value.trim().length>rules.nombreMax)return fail('Revisa la longitud del nombre.')
-   if((!personal||restricted.checked)&&start.value>end.value)return fail('Revisa las fechas de vigencia.')
+   if(rules.fechasPorFranja!==true&&item?.horarios?.some(h=>h.desde&&h.desde!==item.desde||h.hasta&&h.hasta!==item.hasta))
+    return fail('Este horario tiene fechas independientes. Vuelve a consultar los accesos antes de editarlo.')
    if(assignee.selectedIndex<0)return fail('Selecciona una persona vigente o el domicilio.')
    const unlimited=personal&&!restricted.checked
    const groups=unlimited?[]:[...schedules.children].map(box=>box.read())
@@ -680,22 +750,27 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    const hours=groups.flat().sort((a,b)=>a.dia-b.dia||a.inicio.localeCompare(b.inicio))
    if(hours.length>rules.maxFranjas)return fail('Se superó el máximo de franjas semanales.')
    if(hours.some(h=>!rules.dias.includes(h.dia)||h.inicio<rules.horaMin||h.fin>rules.horaMax))return fail('El horario está fuera de los límites del coto.')
+   const separate=rules.fechasPorFranja===true
+   const desde=separate?hours.map(h=>h.desde).sort()[0]:start.value
+   const hasta=separate?hours.map(h=>h.hasta).sort().at(-1):end.value
    for(const [i,h] of hours.entries()){
     if(h.fin<=h.inicio)return fail('El fin de cada horario debe ser posterior al inicio.')
-    if(i&&hours[i-1].dia===h.dia&&hours[i-1].fin>h.inicio)return fail('Hay horarios que se superponen el '+full[h.dia-1].toLowerCase()+'.')
+    if(!weekdays(h.desde||desde,h.hasta||hasta).has(h.dia))return fail('Revisa los días de cada período.')
+    for(const other of hours.slice(0,i)){
+     if(other.dia!==h.dia||other.fin<=h.inicio)continue
+     const first=separate&&other.desde>h.desde?other.desde:h.desde||desde
+     const last=separate&&other.hasta<h.hasta?other.hasta:h.hasta||hasta
+     if(weekdays(first,last).has(h.dia))return fail('Hay horarios que se superponen el '+full[h.dia-1].toLowerCase()+'.')
+    }
    }
-   const day=new Date(start.value+'T00:00Z')
-   const applicable=new Set()
-   for(let n=0;!unlimited&&n<7&&day.toISOString().slice(0,10)<=end.value;n++,day.setUTCDate(day.getUTCDate()+1))applicable.add(day.getUTCDay()||7)
-   if(hours.some(h=>!applicable.has(h.dia)))return fail('Hay días seleccionados fuera de la vigencia. Ajusta las fechas o los días.')
    let payload
    if(personal){
     payload={accion:'guardarHorarioPersona',personaId:person.id,version:item.version,sinRestriccion:unlimited,
-     desde:unlimited?null:start.value,hasta:unlimited?null:end.value,horarios:hours}
+     desde:unlimited?null:desde,hasta:unlimited?null:hasta,horarios:hours}
    }else{
     payload={accion:'guardarAccesoProgramado',tipo:credential.value,nombre:name.value.trim(),personaId:null,
      tagId:method.campos.includes('tagId')?tag.value:null,numero:method.campos.includes('numero')&&!item?number.value:null,
-     desde:start.value,hasta:end.value,horarios:hours,activo:check.checked}
+     desde,hasta,horarios:hours,activo:check.checked}
     if(method.campos.includes('tagId')&&!tag.value)return fail('Selecciona una tag de esta vivienda.')
     if(item)Object.assign(payload,{id:item.id,version:item.version})
    }
@@ -733,7 +808,7 @@ window.homeSchedules = function({root,uuid,active,signal,fetchHome,element,butto
    preview.hidden=false
    const reference=method.campos.includes('tagId')?tag.selectedOptions[0].textContent:method.campos.includes('numero')?number.value:''
    preview.replaceChildren(element('h3',personal?title:payload.nombre),element('p',ownerOf(payload)),element('p',personal?'Las credenciales personales heredarán este horario.':method.etiqueta+' '+reference),
-    element('p',unlimited?'Sin restricción horaria':date(payload.desde)+' – '+date(payload.hasta)),element('p',describe(hours)),
+    element('p',unlimited?'Sin restricción horaria':(separate?'':period(desde,hasta)+' · ')+describe(hours)),
     element('small',personal?'Se respetarán las pausas y vigencias. Si tienes acceso facial vinculado a puertas generales, se solicitará sincronizar su horario.':(payload.activo?'Regla habilitada. ':'Regla en pausa. ')+'No se enviará a ningún equipo.'),actions)
    dialog.scrollTop=0
    back.focus()

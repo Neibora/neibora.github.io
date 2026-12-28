@@ -187,7 +187,10 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .home-panel .schedule-days label{margin:0;text-align:center;font-size:13px;color:#305e57;background:#f0f6f4;padding:8px 1px;border-radius:8px;cursor:pointer}
 .home-panel .schedule-days input,.home-panel .schedule-active input{width:17px;height:17px;accent-color:#00685a;vertical-align:middle;margin:0}
 .home-panel .schedule-days input{display:block;margin:0 auto 3px}
-.schedule-days label:has(:checked){background:#d7f0ea}
+.schedule-dates{margin-bottom:12px}
+.home-panel .schedule-days label:has(:checked){background:#d7f0ea}
+.home-panel .schedule-days label:has(:disabled){color:#788481;background:#f6f7f7;cursor:not-allowed}
+.home-panel .schedule-days input:disabled{cursor:not-allowed;opacity:.5}
 .schedule-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:end;gap:8px;margin-top:12px}
 .schedule-editor .notice:empty{display:none}
 .schedule-editor p{margin-top:8px}
