@@ -255,3 +255,12 @@ dialog.home-panel:has(.person-layout){width:min(820px,95vw)}
 .device-options button[aria-pressed=true]{background:#00594f;color:white;border-color:#00594f}
 .device-record{justify-content:space-between;padding:.8rem 0;border-bottom:1px solid #dce9e7}
 .other-device .device-catalog ~ *{display:none!important}
+
+.home-panel.departure h4{margin:16px 0 4px;font-size:15px}
+.home-panel.departure p{margin:8px 0}
+.home-panel.departure ul{margin:4px 0;padding-left:22px}
+.home-panel.departure .schedule-active{display:flex;align-items:flex-start;gap:10px;font-weight:500}
+.home-panel.departure .schedule-active input{flex:none;margin-top:3px}
+.home-panel.departure .confirm-departure{width:100%;background:#952f24;border-color:#952f24}
+.home-panel.departure .confirm-departure:disabled{cursor:not-allowed}
+.home-panel .person-pane button.review-departure{margin-top:12px}
