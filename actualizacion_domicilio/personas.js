@@ -61,6 +61,17 @@
 		const controller = new AbortController();
 		const active = () => !controller.signal.aborted && trigger.isConnected && trigger.dataset.vivienda.toLowerCase()===uuid &&
 			xover.session.status === 'authorized' && xover.session.user_login === identity;
+		const context={root,uuid,active,signal:controller.signal,element,button,field,home:()=>data,
+			fetchHome:(params,signal,payload)=>{
+				if(!active()||!session.id_token)throw Error('401');
+				const headers={Username:identity,Authentication:session.id_token};
+				if(payload)headers['Content-Type']='application/json';
+				return fetch(params?url+'?'+new URLSearchParams(params):url,{headers,method:payload?'POST':'GET',body:payload?JSON.stringify(payload):undefined,
+					cache:'no-store',redirect:'error',signal:AbortSignal.any([controller.signal,signal,AbortSignal.timeout(30000)])});
+			}
+		};
+		const fiscal=window.homeFiscal(context);
+		const schedules=window.homeSchedules(context);
 		const clear = () => {
 			controller.abort();
 			events?.replaceChildren();
@@ -87,6 +98,8 @@
 				body:payload ? JSON.stringify(payload) : undefined});
 			if ([401,403].includes(response.status)) {
 				events?.replaceChildren();
+				fiscal?.reset();
+				schedules?.reset();
 				throw Error('Tu cuenta no tiene acceso a esta operación.');
 			}
 			if (response.status===409) throw Error('Hay un cambio previo o un conflicto. Actualiza la ficha antes de continuar.');
@@ -179,16 +192,22 @@
 				const result = await request(null,read.signal);
 				read.signal.throwIfAborted();
 				validate(result);
+				const refreshFiscal=!data || JSON.stringify(result.permisos)!==JSON.stringify(data.permisos);
+				schedules?.reset();
 				data=result;
 				list(info);
+				if(refreshFiscal || info==='Datos guardados.')fiscal?.load();
+				if(document.documentElement.dataset.domicilioTab==='accesos')schedules?.load();
 			} catch (error) {
 				if (!active()) return;
 				if(keep && data && !error.message.startsWith('Tu cuenta')){
-					data.tags=data.tags.map(t=>({...t,habilitado:null,permisosCanal:[],puedeCambiar:false,mensaje:''}));
+					data.tags=data.tags.map(t=>({...t,habilitado:null,estadoBD:null,permisosCanal:[],puedeCambiar:false,mensaje:''}));
 					list(read.signal.aborted?'Consulta cancelada.':'No se pudo actualizar. Los estados de acceso quedaron sin confirmar.');
 					return;
 				}
 				data=null;
+				fiscal?.reset();
+				schedules?.reset();
 				for(const group of groups) group.replaceChildren(element('p',[info,read.signal.aborted?'Consulta cancelada.':error.message.startsWith('Tu cuenta')?error.message:'No fue posible consultar la vivienda.'].filter(Boolean).join(' '),'notice error'),button('Volver a consultar',()=>load()));
 			} finally { loader.remove(); }
 		}
@@ -199,14 +218,19 @@
 			message('Esperando confirmación…');
 			try {
 				const result=await request({...payload,solicitudId:crypto.randomUUID()});
-				const pending=result.pendiente===true || (['foto','tag'].includes(payload.accion) && result.verificado!==true);
-				await load(pending?'Solicitud recibida. El dispositivo aún no confirmó el cambio.':success);
+				const pending=result.pendiente===true || (payload.accion==='foto' && result.verificado!==true);
+				await load(pending?(payload.accion==='foto'?'Solicitud recibida. El dispositivo aún no confirmó el cambio.':'Solicitud recibida. El cambio sigue pendiente en Neibora.'):success);
 			} catch (error) {
 				if (!active()) return;
 				if (error.message.startsWith('Tu cuenta')) {
 					data=null;
 					dialog.close();
 					for (const group of groups) group.replaceChildren(element('p',error.message,'notice error'));
+					return;
+				}
+				if(payload.accion==='asignarTag' && /^(Revisa los datos|Hay un cambio)/.test(error.message)){
+					assignTag();
+					message('No se pudo asignar la tag. Verifica que el número exista en el inventario y esté disponible.',true);
 					return;
 				}
 				if (/^(Revisa los datos|El archivo)/.test(error.message)){
@@ -230,8 +254,8 @@
 			form.append(footer);
 			panel.replaceChildren(notice,element('h3',heading),form);
 			message('');
-			document.body.append(dialog);
-			dialog.showModal();
+			if(!dialog.isConnected)document.body.append(dialog);
+			if(!dialog.open)dialog.showModal();
 			dialog.scrollTop=0;
 			return {form,footer,save};
 		}
@@ -269,31 +293,92 @@
 				check.checked=initial.includes(role);
 				check.disabled=!enabled;
 				label.append(check,roleNames[role]);
+				if(role==='ocupante')label.title='Vive en el domicilio';
+				if(role==='inquilino')label.title='Renta el inmueble';
 				grid.append(label);
 				return check;
 			});
 			parent.append(group);
 			return {group,selected:()=>checks.filter(c=>c.checked).map(c=>c.value)};
 		}
-		function edit(tipo,person) {
-			const {form,footer}=editor(person?'Editar persona':'Agregar persona','Guardar datos');
+		function edit(tipo,person,readOnly=false) {
+			const {form,footer,save}=editor(person?(readOnly?'Ficha de ':'Editar · ')+person.nombre:'Agregar persona','Guardar datos');
+			const layout=element('div','','person-layout');
+			const navigation=element('nav','','person-menu');
+			navigation.setAttribute('aria-label','Secciones de la persona');
+			const content=element('div','','person-body');
+			layout.append(navigation,content);
+			form.append(layout);
+			const sections=[];
+			function select(index){
+				if(index===2&&person)schedules?.attach(rules,person);
+				save.hidden=readOnly||index>1;
+				sections.forEach(({tab,pane},i)=>{
+					pane.hidden=i!==index;
+					tab.setAttribute('aria-pressed',String(i===index));
+				});
+			}
+			function section(title){
+				const index=sections.length;
+				const tab=button(title,()=>select(index));
+				const pane=element('div','','person-pane');
+				pane.id='person-'+crypto.randomUUID();
+				tab.setAttribute('aria-controls',pane.id);
+				pane.append(element('h4',title));
+				sections.push({pane,tab});
+				navigation.append(tab);
+				content.append(pane);
+				return pane;
+			}
+			const personal=section('Datos personales'),roles=section('Roles'),access=section('Accesos'),tax=section('Datos fiscales');
+			select(0);
 			const canClassify=!person || (data.permisos.clasificar===true && person.puedeClasificar!==false && Array.isArray(data.rolesDisponibles));
-			if(person?.esPropietario)form.append(element('small','Propietario · Solo consulta','owner'));
-			const choices=roleFields(form,person?rolesOf(person):[tipo],canClassify);
-			const name=field(form,'Nombre completo','nombre','text',person?.nombre);
+			if(person?.esPropietario)roles.append(element('small','Propietario · Solo consulta','owner'));
+			const choices=roleFields(roles,person?rolesOf(person):[tipo],canClassify&&!readOnly);
+			roles.append(element('small','Marca Residente si vive aquí e Inquilino si renta la vivienda. Puedes marcar ambos.'));
+			const name=field(personal,'Nombre completo','nombre','text',person?.nombre);
 			name.required=true;
 			name.maxLength=100;
-			field(form,'Teléfono','telefono','tel',person?.telefono).maxLength=25;
-			field(form,'Correo electrónico','correo','email',person?.correo).maxLength=254;
+			field(personal,'Teléfono','telefono','tel',person?.telefono).maxLength=25;
+			field(personal,'Correo electrónico','correo','email',person?.correo).maxLength=254;
+			form.addEventListener('invalid',()=>select(0),true);
+			const details=element('div','','fiscal-detail');
+			tax.append(details);
+			const rules=element('div','','person-rules');
+			access.append(rules,element('h5','Acceso facial'));
+			if(person){
+				fiscal?.attach(details,person.id);
+				access.append(element('p',person.mensajeFoto||(person.fotoRegistrada?'Foto registrada en Hikvision.':'Sin foto registrada en Hikvision.')));
+				const rights=data.permisos;
+				let dirty=false;
+				form.addEventListener('input',()=>dirty=true);
+				const action=(label,next)=>access.append(button(label,()=>{
+					if(dirty)return message('Guarda los datos de la persona antes de continuar con el acceso facial.',true);
+					next();
+				},'primary'));
+				if(rights.fotos&&person.puedeFoto)action('Subir foto',()=>upload(person));
+				else if(rights.vincularFoto&&person.vinculoId)action('Confirmar vínculo',()=>linkPhoto(person,true));
+				else if(rights.vincularFoto&&person.puedePrepararFoto)action('Vincular Hikvision',()=>linkPhoto(person,false));
+			}else{
+				rules.append(element('p','Guarda a la persona antes de asignarle una tag, un llavero o un QR.'));
+				access.append(element('p','Primero guarda a la persona para consultar las opciones de acceso facial.'));
+				details.append(element('p','Primero guarda a la persona para registrar su RFC. Puedes importar la CSF o la CIF.'));
+			}
 			form.append(footer);
+			if(readOnly){
+				personal.querySelectorAll('input').forEach(input=>input.readOnly=true);
+				form.onsubmit=event=>event.preventDefault();
+				sections[0].tab.focus();
+				return;
+			}
 			name.focus();
 			form.onsubmit=event=>{
 				event.preventDefault();
 				const values=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
-				if (!values.nombre) return message('Escribe el nombre de la persona.',true);
+				if (!values.nombre){select(0);name.focus();return message('Escribe el nombre de la persona.',true);}
 				if(canClassify){
 					values.roles=choices.selected();
-					if(!values.roles.length && !person?.esPropietario)return message('Selecciona al menos un rol.',true);
+					if(!values.roles.length && !person?.esPropietario){select(1);return message('Selecciona al menos un rol.',true);}
 					if(!person)tipo=values.roles.some(id=>['residente','ocupante','inquilino'].includes(id))?'residente':'contacto';
 				}
 				submit({accion:'guardar',tipo,...values,...(person?{id:person.id,version:person.version}:{})},'Datos guardados.');
@@ -380,23 +465,51 @@
 			const end=expiresAt(tag);
 			return /hist[oó]rico/i.test(tag.estadoPermisos||'') || (end!==null && end<=Date.now());
 		}
-		function changeTag(tag) {
-			const verb=tag.habilitado?'Deshabilitar':'Habilitar';
-			const {form,footer,save}=editor(verb+' tag vehicular',verb+' tag');
-			if (tag.habilitado) save.className='danger';
-			form.prepend(element('p',tag.etiqueta+' · '+trigger.dataset.direccion),
-				element('p',tag.habilitado?'El vehículo perderá el acceso con este tag.':'Este tag permitirá el acceso vehicular.'));
+		function tagNumber(tag){
+			if(data.permisos.administrador===true && tag.numero!=null)return String(tag.numero);
+			const digits=String(tag.etiqueta||'').replace(/\D/g,'');
+			return digits.length>=4?'Tag ••••'+digits.slice(-4):'Tag';
+		}
+		function assignTag(){
+			const {form,footer}=editor('Asignar nueva tag','Revisar asignación');
+			const number=field(form,'Número de tag','numero','text');
+			number.required=true;
+			number.inputMode='numeric';
+			number.pattern='[0-9]{5,14}';
+			number.maxLength=14;
+			number.title='Escribe entre 5 y 14 dígitos.';
+			number.autocomplete='off';
+			form.append(footer);
+			number.focus();
 			form.onsubmit=event=>{
 				event.preventDefault();
-				if(expired(tag))return message('La captura de permisos venció. Actualiza la ficha antes de continuar.',true);
-				submit({accion:'tag',id:tag.id,version:tag.version,habilitado:!tag.habilitado},
-					tag.habilitado?'ZKTeco confirmó la deshabilitación.':'ZKTeco confirmó la habilitación.');
+				const numero=number.value.trim();
+				if(data.tags.some(t=>String(t.numero)===numero))return message('Esta tag ya está vinculada al domicilio.',true);
+				const confirm=editor('Confirmar asignación','Asignar tag');
+				confirm.form.prepend(element('p','Tag '+numero+' · '+trigger.dataset.direccion));
+				confirm.form.onsubmit=e=>{
+					e.preventDefault();
+					submit({accion:'asignarTag',numero,confirmar:true},'Tag asignada al domicilio.');
+				};
+			};
+		}
+		function changeTag(tag) {
+			const enable=!tag.estadoBD;
+			const verb=enable?'Habilitar':'Deshabilitar';
+			const {form,save}=editor(verb+' tag vehicular',verb+' tag');
+			if (!enable) save.className='danger';
+			form.prepend(element('p',tagNumber(tag)+' · '+trigger.dataset.direccion),
+				element('p','Se actualizará el estado en la base de datos y se notificará a Neibora. El estado físico se consulta por separado.'));
+			form.onsubmit=event=>{
+				event.preventDefault();
+				if(!data?.tags.includes(tag)||!tag.puedeCambiar||tag.pendiente||!data.permisos.administrador)return message('Actualiza la ficha antes de continuar.',true);
+				submit({accion:'tag',id:tag.id,version:tag.version,habilitado:enable},'Estado de la tag actualizado.');
 			};
 		}
 		function list(info='') {
 			const rights=data.permisos;
 			roleNames=Array.isArray(data.rolesDisponibles)
-				? Object.fromEntries(data.rolesDisponibles.filter(r=>r.id!=='propietario').map(r=>[r.id,r.nombre]))
+				? Object.fromEntries(data.rolesDisponibles.filter(r=>r.id!=='propietario').map(r=>[r.id,r.id==='ocupante'?'Residente':r.nombre]))
 				: {residente:'Residente',contacto:'Contacto'};
 			for(const group of groups) {
 				group.replaceChildren();
@@ -410,6 +523,7 @@
 				if (group===vehicles && rights.vehiculos===true && Array.isArray(data.vehiculos)) tools.append(button('Agregar vehículo',()=>editVehicle(),'primary'));
 				else if (group!==tags && group!==vehicles && rights.alta===true) tools.append(button('Agregar persona',()=>edit(roleNames.ocupante?'ocupante':'residente'),'primary'));
 				else tools.append(button('Actualizar',()=>load('',group===tags)));
+				if(group===tags && rights.administrador===true && rights.asignarTag===true)tools.append(button('Asignar nueva tag',assignTag,'primary'));
 				group.append(tools);
 			}
 			const counts=Object.entries(roleNames).map(([id,name])=>{
@@ -453,6 +567,7 @@
 					actions.append(save);
 				}
 				if (rights.editar===true && person.puedeEditar!==false) actions.append(button('Editar',()=>edit(person.tipo,person)));
+				else if(rights.editar||rights.clasificar)actions.append(button('Ver ficha',()=>edit(person.tipo,person,true)));
 				if (rights.fotos===true && person.puedeFoto===true) actions.append(button('Subir foto',()=>upload(person)));
 				else if (rights.vincularFoto===true && person.vinculoId) actions.append(button('Confirmar vínculo',()=>linkPhoto(person,true)));
 				else if (rights.vincularFoto===true && person.puedePrepararFoto===true) actions.append(button('Vincular Hikvision',()=>linkPhoto(person,false)));
@@ -494,29 +609,61 @@
 				if(key==='fechaPermisos' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(value||'') && Number.isFinite(Date.parse(value)))return localTime(value);
 				return syncDate(value);
 			});
-			const common=new Set(data.tags.map(t=>JSON.stringify(dates(t)))).size===1;
-			if(common){
-				const summary=element('div','','source-summary');
-				dates(data.tags[0]).forEach((date,i)=>{
-					const card=element('div');
-					card.append(element('strong',columns[i][1]),element('small',date||columns[i][2]));
-					summary.append(card);
-				});
-				tags.append(summary);
-			}
 			if(data.tags.some(expired))tags.append(element('p','Hay permisos sin una captura reciente. Pulsa Actualizar para consultar la última sincronización.','notice'));
 			if(data.tags.some(t=>(t.estadoSincronizado??data.estadoSincronizado)==='incompleto')){
 				tags.append(element('p','Sincronización incompleta de permisos. La asignación al domicilio no confirma la autorización de acceso.','notice'));
 			}
 			if (!data.tags.length) tags.append(element('p','No hay tags vinculados a esta vivienda.','tag-state'));
+			if(!data.tags.length)return;
+			const table=element('table','','tag-table');
+			table.setAttribute('aria-label','Tags vehiculares');
+			const head=table.createTHead().insertRow();
+			for(const name of ['Número','Último acceso','Estado']){
+				const th=element('th',name);
+				th.scope='col';
+				head.append(th);
+			}
+			const body=table.createTBody();
+			tags.append(table,element('small','El estado corresponde a la base de datos. Selecciona un número para consultar los permisos por puerta.','tag-note'));
 			for (const tag of data.tags) {
-				const row=element('article'), details=element('div');
+				const number=tagNumber(tag);
+				const row=element('tr'),details=element('td'),more=element('tr');
+				more.hidden=true;
+				more.id='tag-detail-'+crypto.randomUUID();
+				details.colSpan=3;
+				more.append(details);
+				const first=element('th'),lastAccess=element('td'),status=element('td');
+				first.scope='row';
+				const expand=button(number,()=>{
+					more.hidden=!more.hidden;
+					expand.setAttribute('aria-expanded',String(!more.hidden));
+				},'tag-number');
+				expand.setAttribute('aria-expanded','false');
+				expand.setAttribute('aria-controls',more.id);
+				expand.title='Consultar permisos por puerta';
+				expand.setAttribute('aria-label',number);
+				first.append(expand);
+				const time=localTime(tag.ultimoAcceso);
+				lastAccess.textContent=time==='Sin fecha'?'Sin registro':time;
+				const pending=tag.pendiente===true || data.estadoTagsPendiente===true;
+				const state=tag.estadoBD;
+				if(typeof state==='boolean'){
+					const control=button('',()=>changeTag(tag),'tag-switch');
+					control.setAttribute('role','switch');
+					control.setAttribute('aria-checked',String(state));
+					control.setAttribute('aria-label','Estado de tag '+number);
+					control.disabled=pending||rights.administrador!==true||tag.puedeCambiar!==true||tag.version==null;
+					status.append(control,element('small',state?'Habilitada':'Deshabilitada'));
+				}else status.append(element('small','Sin confirmar'));
+				if(pending)status.append(element('small','Pendiente','pending'));
+				row.append(first,lastAccess,status);
+				body.append(row,more);
 				const partial=[tag.estadoPermisos,tag.estadoSincronizado??data.estadoSincronizado].some(state=>/incomplet|parcial|desactualiz|caduc|vencid|expirad|obsolet|stale|partial/i.test(state||''));
 				const channels=Array.isArray(tag.permisosCanal)?tag.permisosCanal:[];
 				const valid=channels.every(c=>Number.isInteger(c?.canal) && c.canal>=1 && c.canal<=64) && new Set(channels.map(c=>c.canal)).size===channels.length;
 				const confirmed=(!tag.estadoPermisos || (tag.estadoPermisos==='sincronizado' && expiresAt(tag)!==null)) && !expired(tag) && !partial && !tag.pendiente && data.estadoTagsPendiente!==true && valid;
 				const known=confirmed && typeof tag.habilitado==='boolean' && channels.every(c=>typeof c.habilitado==='boolean');
-				details.append(element('strong',tag.etiqueta));
+
 				if(channels.length && valid){
 					const list=element('ul','','tag-channels');
 					list.setAttribute('aria-label','Permisos por canal');
@@ -548,11 +695,8 @@
 						details.append(history);
 					}
 				}
-				if(!common)dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
+				dates(tag).forEach((date,i)=>details.append(element('small',columns[i][1]+' · '+(date||columns[i][2]))));
 				if(tag.mensaje && !expired(tag) && data.estadoTagsPendiente!==true) details.append(element('small',tag.mensaje));
-				row.append(details);
-				if (known && tag.horarioRestringido!==true && rights.tags===true && tag.puedeCambiar===true) row.append(button(tag.habilitado?'Deshabilitar':'Habilitar',()=>changeTag(tag),tag.habilitado?'danger':'primary'));
-				tags.append(row);
 			}
 		}
 		load().then(()=>{
